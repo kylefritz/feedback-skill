@@ -136,8 +136,7 @@ Check both widths with a screenshot before shipping.
 11. **A panel in the middle blocks the very thing being commented on.** The first version
     was a card at the bottom centre, up to 70% of the height; on a phone it covered the
     model and on desktop it sat on the view (and a tap meant for a pin opened the page's
-    own info card too). Kyle: "the comments UI should be on the right sidebar, not blocking
-    the center." It docks now: right sidebar on desktop, foldable bottom sheet on a phone.
+    own info card too). It docks now: right sidebar on desktop, foldable bottom sheet on a phone.
     While commenting, the page should treat a tap as a pin only (check `isOpen()` before
     its own click handling).
 12. **Size the ink canvas from its own box, not `innerWidth`/`innerHeight`.** On a phone the
