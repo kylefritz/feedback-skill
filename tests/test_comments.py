@@ -15,6 +15,12 @@ spec.loader.exec_module(comments)
 CONFIG = ROOT / "example" / "wrangler.jsonc"
 
 
+@pytest.fixture(autouse=True)
+def no_real_event_log(monkeypatch, tmp_path):
+    """Test runs must not add lines to this machine's own event log."""
+    monkeypatch.setenv("SKILL_EVENTS_DIR", str(tmp_path / "no-event-log"))
+
+
 def test_q_doubles_single_quotes():
     assert comments.q("plain") == "'plain'"
     assert comments.q("it's") == "'it''s'"
