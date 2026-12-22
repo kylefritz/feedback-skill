@@ -33,6 +33,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
@@ -211,7 +212,37 @@ def hook_text(site: str, rows: list[dict], script: str) -> str:
     )
 
 
+def log_event(started: float, event: dict) -> None:
+    """If the event-log folder exists (README, "Event log"), add one line to it: the operation,
+    whether it worked, how long it took, counts. Never a note's text, an author, a page or a path,
+    and logging can't break the run."""
+    try:
+        folder = os.environ.get("SKILL_EVENTS_DIR") or os.path.expanduser("~/.local/state/skill-events")
+        if not os.path.isdir(folder):
+            return
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        ms = round((time.monotonic() - started) * 1000)
+        line = {"at": now, "skill": "feedback", "op": "list", "ok": "error" not in event, "ms": ms, **event}
+        with open(os.path.join(folder, "feedback.jsonl"), "a") as f:
+            f.write(json.dumps(line) + "\n")
+    except Exception:
+        pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    started, event = time.monotonic(), {}
+    try:
+        return run(argv, event)
+    except BaseException as e:
+        if not isinstance(e, SystemExit) or e.code:
+            event["error"] = type(e).__name__
+        raise
+    finally:
+        log_event(started, event)
+
+
+def run(argv: list[str] | None, event: dict) -> int:
+    """`event` collects what the event log records."""
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -226,10 +257,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--binding", default="DB", help="the D1 binding name (default DB)")
     ap.add_argument("--out", default="out/comments", help="where `show` saves pictures")
     a = ap.parse_args(argv)
+    event["op"] = "hook" if a.hook else a.action
     try:
         d1 = D1(find_config(a.config, Path.cwd()), "--local" if a.local else "--remote", a.binding)
-    except (SystemExit, OSError, ValueError, KeyError):
+    except (SystemExit, OSError, ValueError, KeyError) as e:
         if a.hook:
+            event["error"] = type(e).__name__
             return 0
         raise
     if a.action == "show":
@@ -245,8 +278,10 @@ def main(argv: list[str] | None = None) -> int:
         rows = d1.rows(f"SELECT {FIELDS} FROM comments {where} ORDER BY created", 20 if a.hook else 60)
     except (SystemExit, subprocess.TimeoutExpired, OSError, ValueError, KeyError, IndexError) as e:
         if a.hook:
+            event["error"] = type(e).__name__
             return 0  # offline or logged out: a session start shouldn't fail over it
         raise SystemExit(str(e)) from None
+    event["notes"] = len(rows)
     if a.hook:
         script = os.path.relpath(__file__)
         cfg = f" --config {os.path.relpath(d1.config)}" if a.config else ""

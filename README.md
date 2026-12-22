@@ -123,7 +123,8 @@ $ ln -s "$PWD/skills/feedback" ~/.claude/skills/feedback
 ```
 
 Then: "any comments on the site?", "answer the open notes", "add a Comment button to the
-pricing page".
+pricing page". Ask in words: Claude Code has its own `/feedback` command, so typing that sends
+feedback to Anthropic instead of running this skill.
 
 ## What's in here
 
@@ -149,6 +150,13 @@ pricing page".
   thousands. Move them to R2 if you expect a lot.
 - **2D pictures don't include the page.** Pass your own `frame()` (html2canvas, say) if you
   want them to; otherwise `tools/overlay.py` reconstructs it from the link.
+
+## Event log
+
+Off unless you turn it on: if `~/.local/state/skill-events/` exists (or the folder in
+`$SKILL_EVENTS_DIR`), `comments.py` adds one JSON line to `feedback.jsonl` there with the time, the
+operation, whether it worked, how long it took and how many notes it listed. No note text, people,
+pages or paths, and nothing leaves your machine.
 
 ## License
 

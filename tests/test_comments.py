@@ -15,6 +15,12 @@ spec.loader.exec_module(comments)
 CONFIG = ROOT / "example" / "wrangler.jsonc"
 
 
+@pytest.fixture(autouse=True)
+def no_real_event_log(monkeypatch, tmp_path):
+    """Test runs must not add lines to this machine's own event log."""
+    monkeypatch.setenv("SKILL_EVENTS_DIR", str(tmp_path / "no-event-log"))
+
+
 def test_q_doubles_single_quotes():
     assert comments.q("plain") == "'plain'"
     assert comments.q("it's") == "'it''s'"
@@ -151,3 +157,32 @@ def test_hook_never_fails(monkeypatch, capsys, tmp_path):
     assert comments.main(["--hook", "--config", str(CONFIG)]) == 0
     assert comments.main(["--hook", "--config", str(tmp_path / "missing.jsonc")]) == 0
     assert capsys.readouterr().out == ""
+
+
+# The optional event log
+
+
+def test_event_log_has_counts_and_no_content(tmp_path, monkeypatch):
+    note = {"id": "n1", "created": "2026-01-01T00:00:00Z", "page": "/secret", "author": "Mona", "body": "hello",
+            "pins": "[]", "strokes": 0, "status": "open", "reply": None}  # fmt: skip
+    monkeypatch.setenv("SKILL_EVENTS_DIR", str(tmp_path))
+    monkeypatch.setattr(comments.D1, "rows", lambda *a, **k: [note])
+    assert comments.main(["--config", str(CONFIG)]) == 0
+    text = (tmp_path / "feedback.jsonl").read_text()
+    event = json.loads(text)
+    assert (event["skill"], event["op"], event["ok"], event["notes"]) == ("feedback", "list", True, 1)
+    assert not any(s in text for s in ("Mona", "secret", "hello", "n1"))
+
+
+def test_event_log_records_a_hook_that_failed_quietly(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("SKILL_EVENTS_DIR", str(tmp_path))
+    assert comments.main(["--hook", "--config", str(tmp_path / "none.jsonc")]) == 0
+    event = json.loads((tmp_path / "feedback.jsonl").read_text())
+    assert (event["op"], event["ok"], event["error"]) == ("hook", False, "SystemExit")
+    assert capsys.readouterr().out == ""
+
+
+def test_event_log_never_creates_its_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("SKILL_EVENTS_DIR", str(tmp_path / "none"))
+    comments.main(["--hook", "--config", str(tmp_path / "none.jsonc")])
+    assert not (tmp_path / "none").exists()
