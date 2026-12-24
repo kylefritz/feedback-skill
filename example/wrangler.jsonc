@@ -23,7 +23,13 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Voice notes (optional): a private bucket. Without this block the page shows no recorder.
+  "r2_buckets": [{ "binding": "VOICE", "bucket_name": "feedback-voice" }],
+  // At most 6 recordings a minute from one address.
+  "ratelimits": [{ "name": "VOICE_RATE", "namespace_id": "8791", "simple": { "limit": 6, "period": 60 } }],
   "vars": {
+    // "VOICE_PUBLIC": "1" lets anyone who can open the page play recordings. Without it only you can
+    // (scripts/comments.py), unless the site is signed in (AUTHOR_FROM_ACCESS).
     // Where a note's deep link may point (localhost is always allowed for wrangler dev).
     "ALLOWED_ORIGINS": "https://feedback-example.<your-subdomain>.workers.dev"
   }

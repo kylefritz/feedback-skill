@@ -1,7 +1,7 @@
 # feedback-skill
 
 A Comment button for any web page that a coding agent answers. Someone taps things to drop
-numbered pins, circles things with a pen, writes a note and sends it. A
+numbered pins, circles things with a pen, writes a note or says it out loud, and sends it. A
 [Claude Code](https://claude.com/claude-code) session picks the note up, looks at the
 picture, makes the change, and replies, and the reply shows under the note on the page.
 
@@ -36,6 +36,29 @@ open; that's how pins get dropped. Never turn it into a centred modal. While it'
 `<body>` has the class `fb-noting`, so a page can move its own right-hand controls out of
 the way by `var(--fb-dock-w)`.
 
+## Say it instead
+
+On a phone it's easier to talk than type. Press Record and tap things as you mention them:
+each pin remembers the second it was dropped. The agent reads the words with the pins in place:
+
+```
+said (0:08): This desk should be walnut instead of oak, [1] and this monitor sits too high, ... [2]
+pins: 1 Desk, oak top; 2 Monitor
+```
+
+<img src="docs/img/phone-voice.png" width="300" alt="Recording on a phone: two pins dropped while talking">
+
+Record, pause, resume, listen back, record again, send. Up to 5 minutes. The sound goes to a
+private R2 bucket. `comments.py show` downloads it and transcribes it with Whisper on your own
+machine: no key, no account, and the recording isn't sent anywhere else. (Set `$TRANSCRIBE` to use
+another transcriber.)
+
+**Who can listen:** on a signed-in site, anyone who can open the page. On a public one, only you, unless
+you set `VOICE_PUBLIC`; the page shows the length, and the words once they're written down. The panel tells people
+which it is. To turn voice notes on, add an R2 bucket bound as `VOICE` and run migration
+`0002_voice.sql`; without the bucket the recorder doesn't show. I've tested it in Chromium with a
+fake microphone, not yet on a real iPhone.
+
 ## The loop
 
 1. **The person** opens Comment, taps things (numbered pins) or draws (Pen), writes a note,
@@ -68,7 +91,8 @@ c_mwfwb9by8npr  2026-11-14 04:18Z  desk  [open]
 $ uv run scripts/comments.py --config example/wrangler.jsonc --local show c_mwfwb9by8npr
 $ uv run scripts/comments.py --config example/wrangler.jsonc --local reply c_mwfwb9by8npr "Walnut now (PR #12)."
 $ uv run tools/demo.py send    # or let Playwright do the person's part (and the screenshots)
-$ make test                    # pytest (comments.py, catalog) + node --test (worker.js)
+$ make test                    # pytest (comments.py, catalog) + node --test (worker.js, voice)
+$ make dev-voice               # with voice notes playable on the page; `make test-voice` records some
 ```
 
 ## Put it on your site
@@ -94,7 +118,9 @@ $ make test                    # pytest (comments.py, catalog) + node --test (wo
    camera), `hold` (stop the orbit while there's ink), and call `tick()` in the render
    loop. The adapter in `example/public/scene.js` is about 25 lines. Put `{id, label}`
    in each piece's glTF extras and pins say what they're on.
-4. **Agent:** copy `scripts/comments.py` (standard library; uses your wrangler login, so no
+4. **Voice (optional):** `wrangler r2 bucket create feedback-voice`, kept private, and the
+   `r2_buckets` and `ratelimits` blocks from `example/wrangler.jsonc`. No voice? Delete both blocks.
+5. **Agent:** copy `scripts/comments.py`, and `scripts/transcribe.py` for voice (standard library; uses your wrangler login, so no
    token in the repo) and add the hook to `.claude/settings.json`
    (`example/.claude/settings.json` is one).
 
@@ -134,9 +160,11 @@ feedback to Anthropic instead of running this skill.
 | `example/public/index.html`, `scene.js` | a three.js desk with a Comment button |
 | `example/public/flat.html` | a plain page with one |
 | `example/public/pages.json` | the catalog: the only pages the server takes notes for |
-| `example/worker.js`, `rules.js` | `POST /api/comments`, `GET /api/comments?page=`, `GET /api/comments/ID.jpg` |
-| `example/migrations/0001_comments.sql` | the D1 table |
-| `scripts/comments.py` | list, `show`, `reply`, `--hook`, `--local` |
+| `example/public/voice.js`, `voice.css`, `example/voice-store.js` | the recorder and player, and their server half (upload checks, R2, Range); they work without the rest |
+| `example/worker.js`, `rules.js` | `POST /api/comments`, `GET /api/comments?page=`, `GET /api/comments/ID.jpg`, `GET /api/comments/ID/audio` |
+| `example/migrations/` | the D1 table, and its voice columns |
+| `scripts/comments.py` | list, `show`, `reply`, `transcript`, `delete`, `--hook`, `--local` |
+| `scripts/transcribe.py` | a recording's words with their times, on this machine |
 | `tools/overlay.py` | a 2D note's marks back on a screenshot of the page |
 | `tools/demo.py` | drives the example in Playwright and takes these screenshots |
 | `tests/` | quoting and config parsing, catalog = whitelist, the worker against a fake D1 |
@@ -148,6 +176,8 @@ feedback to Anthropic instead of running this skill.
   Turnstile or Cloudflare Access in front of `/api/*`.
 - **Pictures live in D1** as data URLs (up to 1.5 MB each). Simple, and D1's free tier holds
   thousands. Move them to R2 if you expect a lot.
+- **Transcripts are made by the agent, not the Worker.** Workers AI could do it on upload, but on a public
+  endpoint that is a bill anyone can run up. So the words appear after an agent first opens the note.
 - **2D pictures don't include the page.** Pass your own `frame()` (html2canvas, say) if you
   want them to; otherwise `tools/overlay.py` reconstructs it from the link.
 

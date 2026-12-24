@@ -186,3 +186,80 @@ def test_event_log_never_creates_its_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("SKILL_EVENTS_DIR", str(tmp_path / "none"))
     comments.main(["--hook", "--config", str(tmp_path / "none.jsonc")])
     assert not (tmp_path / "none").exists()
+
+
+# Voice notes
+
+WORDS = [{"word": w, "start": i, "end": i + 0.8} for i, w in enumerate("make this walnut and lower that".split())]
+SPOKEN = {
+    **NOTE_3D, "body": "", "audio_key": "voice/c_abc1.m4a", "audio_type": "audio/mp4", "audio_bytes": 5,
+    "audio_seconds": 65.2, "transcript": None, "image": None, "strokes": 0,
+    "pins": json.dumps([{"n": 1, "x": 0, "y": 0, "z": 0, "id": "desk", "label": "Desk", "t": 1.4},
+                        {"n": 2, "x": 0, "y": 0, "z": 0, "id": "monitor", "label": "Monitor", "t": 5.1}]),
+}  # fmt: skip
+
+
+def test_weave_puts_a_pin_after_the_word_being_said():
+    pins = json.loads(SPOKEN["pins"])
+    assert comments.weave(WORDS, pins) == "make this [1] walnut and lower that [2]"
+    assert comments.weave(WORDS[1:], [{"n": 1, "t": 0.2}, {"n": 2}]) == "[1] this walnut and lower that"
+
+
+def voice_run(seen, words=json.dumps(WORDS), code=0):
+    """wrangler d1, wrangler r2 and the transcriber."""
+
+    def run(argv, **kw):
+        seen.append(argv)
+        if "r2" in argv:
+            if "get" in argv:
+                Path(argv[argv.index("--file") + 1]).write_bytes(b"sound")
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        if "d1" in argv:
+            return fake_run([dict(SPOKEN)])(argv)
+        return subprocess.CompletedProcess(argv, code, words, "Traceback\nno model")
+
+    return run
+
+
+def test_show_writes_down_the_words_and_keeps_them(tmp_path, monkeypatch, capsys):
+    seen = []
+    monkeypatch.delenv("TRANSCRIBE", raising=False)
+    monkeypatch.setattr(comments.subprocess, "run", voice_run(seen))
+    comments.show(comments.D1(CONFIG), "c_abc1", tmp_path)
+    out = capsys.readouterr().out
+    assert "said (1:05): make this [1] walnut and lower that [2]" in out and "dropped at 0:05" in out
+    assert (tmp_path / "c_abc1.m4a").read_bytes() == b"sound"
+    assert any("feedback-voice/voice/c_abc1.m4a" in a for a in seen[1])
+    assert "--hint=Desk; Monitor" in seen[2]
+    assert "SET transcript = 'make this [1] walnut and lower that [2]'" in seen[3][-1]
+
+
+def test_another_transcriber_and_one_that_fails(tmp_path, monkeypatch, capsys):
+    seen = []
+    monkeypatch.setenv("TRANSCRIBE", "mywhisper --fast")
+    monkeypatch.setattr(comments.subprocess, "run", voice_run(seen, "plain words\n"))
+    comments.show(comments.D1(CONFIG), "c_abc1", tmp_path)
+    assert seen[2][:2] == ["mywhisper", "--fast"] and "plain words" in capsys.readouterr().out
+    seen.clear()
+    monkeypatch.setattr(comments.subprocess, "run", voice_run(seen, "", 1))
+    comments.show(comments.D1(CONFIG), "c_abc1", tmp_path)
+    out = capsys.readouterr().out
+    assert "not transcribed: no model" in out and "recording:" in out and len(seen) == 3, "nothing is kept"
+
+
+def test_delete_takes_the_recording_first_and_asks(monkeypatch):
+    seen = []
+    monkeypatch.setattr(comments.subprocess, "run", voice_run(seen))
+    with pytest.raises(SystemExit, match="--yes"):
+        comments.delete(comments.D1(CONFIG), "c_abc1", False)
+    assert len(seen) == 1
+    comments.delete(comments.D1(CONFIG), "c_abc1", True)
+    assert "delete" in seen[2] and seen[3][-1].startswith("DELETE FROM comments WHERE id = 'c_abc1'")
+
+
+def test_a_site_without_a_bucket_never_asks_for_the_new_columns(tmp_path, monkeypatch):
+    seen, cfg = [], tmp_path / "wrangler.json"
+    cfg.write_text('{"d1_databases": [{"binding": "DB", "database_name": "notes"}]}')
+    monkeypatch.setattr(comments.subprocess, "run", fake_run([], seen))
+    comments.main(["--config", str(cfg)])
+    assert "audio_key" not in seen[0][0][-1]

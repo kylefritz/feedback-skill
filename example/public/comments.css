@@ -1,5 +1,6 @@
 /* comments.css: the Comment panel, ink, pins and toast from comments.js.
    Theme it with the custom properties; everything is under .fb so it won't touch your page. */
+@import './voice.css';
 .fb {
   --fb-surface: #fffdf9; --fb-text: #1f2328; --fb-muted: #6b6f76; --fb-mist: #f0ece5;
   --fb-line: #d6cfc3; --fb-accent: #2f5d7c; --fb-ink: #ff5a36; --fb-done: #2f7a4a;
@@ -49,8 +50,19 @@
     border-left: 0; border-top: 1px solid var(--fb-line); border-radius: 14px 14px 0 0; box-shadow: 0 -6px 24px rgb(0 0 0 / .16);
   }
   .fb .fb-head [data-act=fold] { display: inline-block; }
+  /* Send stays in view however much is above it: its row sticks to the bottom of the sheet */
+  .fb-panel > .fb-row:has(.fb-send) { position: sticky; bottom: calc(-1 * max(12px, env(safe-area-inset-bottom))); z-index: 1; margin-bottom: -8px; padding: 6px 0 8px; background: var(--fb-surface); }
+  /* with a recorder, only what's needed now, or Record hides behind Send on a short phone: a one-line
+     text box (none while talking), the hint and who can listen only while recording */
+  .fb-panel.fb-voice { gap: 6px; }
+  .fb-voice:not(.fb-recording) .fb-hint { display: none; }
+  .fb .fb-voice textarea { min-height: 44px; height: 44px; }
+  .fb-voice:not(.fb-recording) .fb-heard, .fb-voice.fb-recording textarea { display: none; }
   .fb-panel.fb-folded > :not(.fb-head) { display: none; }
 }
+/* the header says so too, for a phone with the sheet folded */
+.fb-panel.fb-recording .fb-head b::after { content: ' · ● Recording'; color: #d33a2c; }
+.fb-heard { font-size: 12px; color: var(--fb-muted); }
 .fb-row { display: flex; gap: 8px; align-items: center; }
 .fb-hint { margin: 0; font-size: 13px; color: var(--fb-muted); }
 .fb-tools { display: flex; flex: 1; background: var(--fb-mist); border-radius: 10px; padding: 3px; gap: 3px; }
