@@ -128,6 +128,7 @@ def leave_a_note(browser, base, name, shots, **ctx):
     p.in_view("Stop", ".vn [data-vn=stop]", "while recording")
     dot = page.locator(".fb-pin")
     canvas = page.viewport_size
+    page.locator("[data-tool=point]").click()  # both tools start off
     page.mouse.click(canvas["width"] * 0.3, canvas["height"] * 0.42)
     check(dot.count() == 1, f"{name}: a pin drops while recording")
     p.b("pause").click()
@@ -210,6 +211,7 @@ def send_while_recording(browser, base, shots):
     page.locator(TEXT).first.fill(words)
     p.b("record").click()
     p.state("recording")
+    page.locator("[data-tool=point]").click()  # both tools start off
     page.mouse.click(400, 420)
     page.wait_for_timeout(900)
     p.b("stop").click()
@@ -233,6 +235,7 @@ def speak(browser, base, shots):
     page = p.page
     p.b("record").click()
     p.state("recording")
+    page.locator("[data-tool=point]").click()  # both tools start off
     page.wait_for_timeout(2000)
     page.mouse.click(195, 422)
     page.wait_for_timeout(3000)

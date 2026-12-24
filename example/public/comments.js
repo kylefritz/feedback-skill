@@ -1,9 +1,10 @@
 // comments.js: a Comment button for any web page. Plain JS, no framework, no build step.
 //
-// Someone taps things to drop numbered pins, or draws with a pen, writes a note and sends
-// it. The note goes to POST /api/comments (worker.js stores it in D1) with a JPEG of what
-// they were looking at, pins and ink drawn in. A coding agent reads it with
-// scripts/comments.py, acts on it and replies; the reply shows under "Earlier notes".
+// Someone writes a note and sends it. If they turn on Point at things, taps drop numbered pins;
+// with the Pen on, they draw. Both start off, and pressing one again turns it off. The note goes
+// to POST /api/comments (worker.js stores it in D1) with a JPEG of what they were looking at, pins
+// and ink drawn in. A coding agent reads it with scripts/comments.py, acts on it and replies; the
+// reply shows under "Earlier notes".
 //
 // The page tells this module how to find things, through an adapter:
 //
@@ -28,13 +29,15 @@
 // The panel never blocks the page: it docks as a right-hand sidebar (var(--fb-dock-w), 340px)
 // on a wide screen and as a foldable bottom sheet, at most 40% of the height, on a phone.
 // While it is open <body> has class fb-noting, so the page can move its own right-hand
-// controls out of the sidebar's way.
+// controls out of the sidebar's way. With no tool on, the page works as it always does; with Point
+// on, only taps on the target are taken; the Pen covers the page until it is turned off.
 //
 // Voice notes: where the server has a bucket for them, the panel can record. The recorder keeps
 // going while people tap the page, and each pin remembers the second it was dropped, so "make
 // this one walnut" can be matched to the pin it means.
 //
-// It returns {open, close, isOpen, tick, refresh}. Call tick() every frame in a 3D render
+// It returns {open, close, isOpen, isMarking, tick, refresh}. Skip the page's own tap handling while
+// isMarking() (a tool is on), not while isOpen(). Call tick() every frame in a 3D render
 // loop so pins follow the camera; on a 2D page scrolling and resizing call it for you.
 // domAdapter() below is a ready adapter for an ordinary page (pins on elements).
 
@@ -44,7 +47,8 @@ const INK = '#ff5a36', TAP_SLOP_PX = 6, MAX_PICTURE_PX = 1600, MAX_IMAGE_CHARS =
 
 export function mountComments(o) {
   const api = o.api || './api/comments', key = o.storageKey || 'feedback-author';
-  let open = false, tool = 'point', pins = [], strokes = [], undo = [], live = null, press = null;
+  // tool: 'point', 'pen' or null (neither: the page works as usual)
+  let open = false, tool = null, pins = [], strokes = [], undo = [], live = null, press = null;
   let recorder = null, players = [];
 
   const root = document.createElement('div');
@@ -125,10 +129,13 @@ export function mountComments(o) {
     root.classList.toggle('fb-inking', open && tool === 'pen');
     const talking = recorder?.state() === 'recording';
     panel.classList.toggle('fb-recording', talking);
-    $('.fb-hint').textContent = talking && tool !== 'pen' ? 'Tap things as you talk about them.' : tool === 'pen'
-      ? 'Draw on the view. It holds still while there is drawing on it; Undo to free it.'
-      : strokes.length ? 'Tap things to number them. The view holds still while there is drawing on it.'
-        : 'Tap things to number them. Drag or scroll to move around; pins stay put.';
+    $('.fb-hint').textContent = talking && tool !== 'pen' ? tool ? 'Tap things as you talk about them.' : 'To mark things as you talk, turn on Point at things.' : tool === 'pen'
+      ? 'Draw on the view. Press Pen again to stop drawing and use the page.'
+      : tool === 'point'
+        ? strokes.length ? 'Tap things to number them. The view holds still while there is drawing on it.'
+          : 'Tap things to number them. Drag or scroll to move around; pins stay put.'
+        : strokes.length ? 'The view holds still while there is drawing on it. Send it, or Undo to free it.'
+          : 'Write a note. To mark something, turn on Point at things or Pen.';
     root.querySelectorAll('[data-tool]').forEach(b => { const on = b.dataset.tool === tool; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     $('[data-act=undo]').disabled = !undo.length;
   }
@@ -178,7 +185,8 @@ export function mountComments(o) {
   function setOpen(on) {
     open = on; panel.hidden = !on; button.hidden = on; fold(false);
     document.body.classList.toggle('fb-noting', on);
-    if (on) { tool = 'point'; sizeInk(); refresh(); } else { recorder?.finish(); quiet(); clear(); } // a recording is kept, like the text
+    tool = null; press = null;
+    if (on) { sizeInk(); refresh(); } else { recorder?.finish(); quiet(); clear(); } // a recording is kept, like the text
     sync(); tick();
   }
 
@@ -193,8 +201,9 @@ export function mountComments(o) {
     if (!moved) addPin(e.clientX, e.clientY);
   });
   target.addEventListener('pointercancel', () => { press = null; });
-  // While the panel is open a tap marks a thing; it doesn't follow the link or press the button.
-  document.addEventListener('click', e => { if (open && !inside(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
+  // While Point is on a tap marks a thing; it doesn't follow the link or press the button.
+  // Only on the target: on a 3D page that is the canvas, so the page's menus keep working.
+  document.addEventListener('click', e => { if (open && tool === 'point' && !inside(e) && target.contains(e.target)) { e.preventDefault(); e.stopPropagation(); } }, true);
 
   ink.addEventListener('pointerdown', e => {
     if (tool !== 'pen') return;
@@ -208,7 +217,7 @@ export function mountComments(o) {
   ink.addEventListener('pointerup', () => { live = null; });
   ink.addEventListener('pointercancel', () => { live = null; });
 
-  root.querySelectorAll('[data-tool]').forEach(b => { b.onclick = () => { tool = b.dataset.tool; sync(); }; });
+  root.querySelectorAll('[data-tool]').forEach(b => { b.onclick = () => { tool = tool === b.dataset.tool ? null : b.dataset.tool; press = null; sync(); }; });
   $('[data-act=undo]').onclick = () => {
     const last = undo.pop();
     if (last === 'pin') pins.pop().dot.remove();
@@ -313,7 +322,7 @@ ${c.reply ? `<div class="fb-reply">${esc(c.reply)}</div>` : ''}
   }
 
   sync();
-  return { open: () => setOpen(true), close: () => setOpen(false), isOpen: () => open, tick, refresh };
+  return { open: () => setOpen(true), close: () => setOpen(false), isOpen: () => open, isMarking: () => open && tool !== null, tick, refresh };
 }
 
 // An adapter for an ordinary page: a pin lands on the element under the tap and follows it
