@@ -61,8 +61,8 @@ fake microphone, not yet on a real iPhone.
 
 ## The loop
 
-1. **The person** opens Comment, taps things (numbered pins) or draws (Pen), writes a note,
-   Sends. The page posts JSON to `/api/comments`: the note, pins, the view (camera or
+1. **The person** opens Comment, writes a note and Sends. To mark something they turn on Point at
+   things (taps drop numbered pins) or Pen (they draw); both start off, so the page still works. The page posts JSON to `/api/comments`: the note, pins, the view (camera or
    scroll), the viewport, a deep link, and a JPEG of what they saw with the ink and pins
    drawn in (≤1600 px wide).
 2. **The Worker** checks it (page whitelist, honeypot, size caps, link origin) and stores a

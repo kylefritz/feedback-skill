@@ -7,6 +7,7 @@
     uv run tools/demo.py send   [URL]   # a pin and a pen circle on each page, then Send
     uv run tools/demo.py replies [URL]  # after replying with comments.py: the replies on the page
     uv run tools/demo.py pen    [URL]   # the pen's ink lands under the pointer (no screenshots)
+    uv run tools/demo.py tools  [URL]   # Point and Pen start off, and the page works while they are off
 
 Screenshots go to docs/img/. Needs Chromium for Playwright once:
     uvx --from playwright playwright install chromium
@@ -61,6 +62,7 @@ def send(base):
         page.goto(f"{base}/#{DESK_CAM}")
         page.wait_for_timeout(800)
         page.click(".fb-button")
+        page.click("[data-tool=point]")  # both tools start off
         tap(page, 195, 422)
         page.wait_for_selector(".fb-pin")
         page.click("[data-tool=pen]")
@@ -76,6 +78,7 @@ def send(base):
         page.goto(f"{base}/flat.html")
         page.wait_for_timeout(300)
         page.click(".fb-button")
+        page.click("[data-tool=point]")
         box = page.locator(".price strong").bounding_box()
         tap(page, box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
         page.wait_for_selector(".fb-pin")
@@ -113,6 +116,32 @@ def pen(base):
     print("pen ink lands under the pointer")
 
 
+def tools(base):
+    """The panel open doesn't take the page's clicks: only Point does, and only until it is turned off."""
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        page = b.new_context(**DESKTOP).new_page()
+        page.goto(f"{base}/flat.html")
+        page.evaluate("""() => { window.__clicks = 0;
+            document.querySelector('.price strong').addEventListener('click', () => window.__clicks++); }""")
+        page.click(".fb-button")
+        on = lambda: page.locator(".fb-tools [aria-pressed=true]").count()  # noqa: E731
+        box = page.locator(".price strong").bounding_box()
+        at = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        got = [on()]
+        tap(page, *at)
+        got += [page.evaluate("window.__clicks"), page.locator(".fb-pin").count()]
+        page.click("[data-tool=point]")
+        tap(page, *at)
+        got += [page.evaluate("window.__clicks"), page.locator(".fb-pin").count()]
+        page.click("[data-tool=point]")
+        tap(page, *at)
+        got += [on(), page.evaluate("window.__clicks"), page.locator(".fb-pin").count()]
+        b.close()
+    assert got == [0, 1, 0, 1, 1, 0, 2, 1], f"tools on, clicks, pins at each step: {got}"
+    print("Point and Pen start off, and turn off again")
+
+
 def replies(base):
     with sync_playwright() as p:
         b = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
@@ -136,4 +165,4 @@ def replies(base):
 if __name__ == "__main__":
     action = sys.argv[1] if len(sys.argv) > 1 else "send"
     base = (sys.argv[2] if len(sys.argv) > 2 else "http://127.0.0.1:8791").rstrip("/")
-    {"send": send, "replies": replies, "pen": pen}[action](base)
+    {"send": send, "replies": replies, "pen": pen, "tools": tools}[action](base)

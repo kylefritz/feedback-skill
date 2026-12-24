@@ -163,8 +163,8 @@ Check both widths with a screenshot before shipping.
     was a card at the bottom centre, up to 70% of the height; on a phone it covered the
     model and on desktop it sat on the view (and a tap meant for a pin opened the page's
     own info card too). It docks now: right sidebar on desktop, foldable bottom sheet on a phone.
-    While commenting, the page should treat a tap as a pin only (check `isOpen()` before
-    its own click handling).
+    With Point or Pen on, the page should treat a tap as a mark only: check `isMarking()` before
+    its own click handling. With both off (how the panel opens) the page works as usual.
 12. **Size the ink canvas from its own box, not `innerWidth`/`innerHeight`.** On a phone the
     fixed canvas and the window differ while the address bar shows or hides, and strokes
     landed below the finger. comments.js measures `getBoundingClientRect()` (again on
