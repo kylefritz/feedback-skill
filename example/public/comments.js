@@ -19,6 +19,7 @@
 //     link(),                  // -> deep link to this view
 //     hold(on),                // stop the camera or scrolling while there is ink on screen
 //     button,                  // optional: your own Comment button (else one is added)
+//     onEvent(name, data),     // optional: telemetry for voice notes: names, lengths, sizes, never sound
 //     me,                      // optional: URL answering {email} when the site has sign-in
 //                              //   (e.g. Cloudflare Access); the panel shows who is signed in
 //                              //   instead of a name box, and the server stamps the author
@@ -29,15 +30,22 @@
 // While it is open <body> has class fb-noting, so the page can move its own right-hand
 // controls out of the sidebar's way.
 //
+// Voice notes: where the server has a bucket for them, the panel can record. The recorder keeps
+// going while people tap the page, and each pin remembers the second it was dropped, so "make
+// this one walnut" can be matched to the pin it means.
+//
 // It returns {open, close, isOpen, tick, refresh}. Call tick() every frame in a 3D render
 // loop so pins follow the camera; on a 2D page scrolling and resizing call it for you.
 // domAdapter() below is a ready adapter for an ordinary page (pins on elements).
+
+import { clock, mountPlayer, mountRecorder, voiceForm } from './voice.js';
 
 const INK = '#ff5a36', TAP_SLOP_PX = 6, MAX_PICTURE_PX = 1600, MAX_IMAGE_CHARS = 1_400_000;
 
 export function mountComments(o) {
   const api = o.api || './api/comments', key = o.storageKey || 'feedback-author';
   let open = false, tool = 'point', pins = [], strokes = [], undo = [], live = null, press = null;
+  let recorder = null, players = [];
 
   const root = document.createElement('div');
   root.className = 'fb';
@@ -115,7 +123,9 @@ export function mountComments(o) {
   function sync() {
     o.hold?.(open && (tool === 'pen' || strokes.length > 0));
     root.classList.toggle('fb-inking', open && tool === 'pen');
-    $('.fb-hint').textContent = tool === 'pen'
+    const talking = recorder?.state() === 'recording';
+    panel.classList.toggle('fb-recording', talking);
+    $('.fb-hint').textContent = talking && tool !== 'pen' ? 'Tap things as you talk about them.' : tool === 'pen'
       ? 'Draw on the view. It holds still while there is drawing on it; Undo to free it.'
       : strokes.length ? 'Tap things to number them. The view holds still while there is drawing on it.'
         : 'Tap things to number them. Drag or scroll to move around; pins stay put.';
@@ -136,7 +146,7 @@ export function mountComments(o) {
     if (!hit) return;
     const el = document.createElement('div');
     el.className = 'fb-pin'; el.textContent = pins.length + 1; layer.append(el);
-    pins.push({ ...hit, dot: el }); undo.push('pin');
+    pins.push({ ...hit, dot: el, said: recorder?.at() }); undo.push('pin');
     if (hit.label) toast(`${pins.length}: ${hit.label}`);
     tick(); sync();
   }
@@ -149,10 +159,26 @@ export function mountComments(o) {
     b.textContent = on ? '▴' : '▾'; b.setAttribute('aria-expanded', String(!on));
   }
 
+  // Voice notes: a recorder under the text, and the sound of each earlier note that has one.
+  const quiet = () => { for (const p of players) p.stop(); };
+  function recorderOn(limits) {
+    if (!limits || recorder) return;
+    let ready = false;
+    recorder = mountRecorder({ maxSeconds: limits.max_seconds, maxBytes: limits.max_bytes, onEvent: o.onEvent, onState: () => { if (ready) sync(); } });
+    ready = true;
+    note.after(recorder.el);
+    panel.classList.add('fb-voice');
+    const who = document.createElement('div');
+    who.className = 'fb-heard';
+    who.textContent = limits.playback ? 'Anyone who can open this page can play a voice note.'
+      : 'Only the site’s owner can play a voice note. Its words may show here as text.';
+    recorder.el.after(who);
+  }
+
   function setOpen(on) {
     open = on; panel.hidden = !on; button.hidden = on; fold(false);
     document.body.classList.toggle('fb-noting', on);
-    if (on) { tool = 'point'; sizeInk(); refresh(); } else clear();
+    if (on) { tool = 'point'; sizeInk(); refresh(); } else { recorder?.finish(); quiet(); clear(); } // a recording is kept, like the text
     sync(); tick();
   }
 
@@ -228,22 +254,33 @@ export function mountComments(o) {
   function picture() { for (const q of [0.82, 0.65, 0.45]) { const img = snapshot(q); if (img.length <= MAX_IMAGE_CHARS) return img; } return null; }
 
   send.onclick = async () => {
-    const body = note.value.trim();
-    if (!body && !pins.length && !strokes.length) { toast('Write a note, tap something, or draw first'); return; }
+    if (send.disabled) return;
+    send.disabled = true;
+    // Send while recording means "that's it, send it": stop, then send.
+    if (['recording', 'paused'].includes(recorder?.state())) await recorder.finish();
+    send.disabled = false;
+    const body = note.value.trim(), clip = recorder?.clip();
+    if (!body && !pins.length && !strokes.length && !clip) { toast(recorder ? 'Write a note, record one, tap something, or draw first' : 'Write a note, tap something, or draw first'); return; }
     const name = author.value.trim();
     if (!signedIn) try { localStorage.setItem(key, name); } catch {}
     const payload = {
       page: o.page, author: name, body, link: o.link(), view: o.view(), viewport: `${innerWidth}x${innerHeight}`,
-      pins: pins.map(({ x, y, z, id, label }) => ({ x, y, z: z ?? null, id: id ?? null, label: label ?? null })),
+      pins: pins.map(({ x, y, z, id, label, said }) => ({ x, y, z: z ?? null, id: id ?? null, label: label ?? null,
+        ...(clip && said?.take === clip.take && { t: said.t }) })), // not from a recording they threw away
       strokes: strokes.length, image: picture(), website: $('.fb-hp').value,
     };
     send.disabled = true;
     try {
-      const r = await fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+      const r = await fetch(api, clip ? { method: 'POST', body: voiceForm(payload, clip) }
+        : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
       if (!r.ok) throw Error((await r.json().catch(() => ({}))).error || r.status);
       // Keep the tool they were using. Resetting to Point turns their next circle into an orbit.
+      if (clip) recorder.clear();
       note.value = ''; clear(); sync(); toast('Sent. Thanks!'); refresh(true);
-    } catch (e) { console.error(e); toast('That didn’t send. Try again in a moment.'); }
+    } catch (e) {
+      console.error(e); toast('That didn’t send. Try again in a moment.');
+      if (clip) recorder.say('Not sent yet. Your recording is still here: press Send to try again.');
+    }
     finally { send.disabled = false; }
   };
 
@@ -254,15 +291,23 @@ export function mountComments(o) {
     try {
       const r = await fetch(`${api}?page=${encodeURIComponent(o.page)}`, { cache: 'no-store' });
       if (!r.ok) throw Error(r.status);
-      const { comments } = await r.json();
+      const { comments, voice } = await r.json();
+      recorderOn(voice);
+      quiet(); players = [];
       summary.textContent = `Earlier notes (${comments.length})`;
       if (openList) list.open = true;
       ol.innerHTML = comments.map(c => `<li>
 <div class="fb-meta">${esc(c.author || 'Someone')} · ${new Date(c.created).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · <span class="fb-status" data-status="${esc(c.status)}">${esc(c.status)}</span></div>
-${esc(c.body) || '<i>(drawing only)</i>'}
+${esc(c.body) || (c.audio ? '' : '<i>(drawing only)</i>')}
+${c.audio ? `<div data-voice="${esc(c.id)}">${voice.playback ? '' : `<i>Voice note, ${clock(c.audio.seconds)}</i>`}</div>` : ''}${c.transcript ? `<div class="vn-words">“${esc(c.transcript)}”</div>` : ''}
 ${c.pins.length ? `<div class="fb-meta">${c.pins.map(p => `${p.n}: ${esc(p.label || 'a spot')}`).join(' · ')}</div>` : ''}
 ${c.reply ? `<div class="fb-reply">${esc(c.reply)}</div>` : ''}
 <div class="fb-acts"><button type="button" data-view="${esc(c.view)}">Go there</button>${c.has_image ? `<a href="${api}/${esc(c.id)}.jpg" target="_blank" rel="noopener">Picture</a>` : ''}</div></li>`).join('') || '<li class="fb-meta">No notes yet.</li>';
+      if (voice?.playback) ol.querySelectorAll('[data-voice]').forEach(at => {
+        const c = comments.find(n => n.id === at.dataset.voice);
+        const p = mountPlayer({ src: `${api}/${c.id}/audio`, seconds: c.audio.seconds, label: `Voice note from ${c.author || 'someone'}`, onEvent: o.onEvent });
+        players.push(p); at.append(p.el);
+      });
       ol.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => { o.goTo(b.dataset.view); tick(); }; });
     } catch (e) { console.error(e); summary.textContent = 'Earlier notes (couldn’t load)'; }
   }

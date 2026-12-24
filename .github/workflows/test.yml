@@ -18,4 +18,4 @@ jobs:
         with:
           node-version: 22
       - run: uv run --with pytest pytest -q tests
-      - run: node --test tests/worker.test.mjs
+      - run: node --test tests/worker.test.mjs tests/voice.test.mjs

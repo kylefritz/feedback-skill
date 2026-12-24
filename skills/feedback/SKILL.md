@@ -1,6 +1,6 @@
 ---
 name: feedback
-description: Put a Comment button on a web page (a 3D viewer, a plain page, a prototype) so people can point at things, draw with a pen, write a note and send it, then pick those notes up as a coding agent, look at each one's picture, act, and reply so the answer shows on the page. Use when someone wants feedback, comments, annotations or markup on a page or 3D model, when a session starts with open comments from a SessionStart hook, when asked to read, answer or close comments or notes from a site, or when setting up the Worker + D1 backend, the comments.py script or the hook.
+description: Put a Comment button on a web page (a 3D viewer, a plain page, a prototype) so people can point at things, draw with a pen, write or say a note (voice notes) and send it, then pick those notes up as a coding agent, look at each one's picture, act, and reply so the answer shows on the page. Use when someone wants feedback, comments, annotations, markup or voice notes on a page or 3D model, when asked to listen to or transcribe a voice note from a site, when a session starts with open comments from a SessionStart hook, when asked to read, answer or close comments or notes from a site, or when setting up the Worker + D1 backend, the comments.py script or the hook.
 ---
 
 # feedback
@@ -9,8 +9,8 @@ A person leaves a note on the page. A coding agent picks it up, looks at it, doe
 and replies. The reply shows under the note on the page.
 
 ```
-person: Comment -> pins / pen / note -> Send
-  -> worker.js (POST /api/comments) -> D1 row + JPEG of the view
+person: Comment -> pins / pen / note / voice -> Send
+  -> worker.js (POST /api/comments) -> D1 row + JPEG of the view (+ the recording in R2)
 agent: session starts -> hook lists open notes -> comments.py show ID -> LOOK at the picture
   -> edit -> PR -> deploy -> comments.py reply ID "what changed (PR link)"
 person: opens Comment -> "Earlier notes" -> the reply, "Go there", "Picture"
@@ -37,6 +37,14 @@ and `scripts/comments.py`.
      snapshotted like a canvas). Run `uv run tools/overlay.py out/comments/ID.jpg LINK WxH`
      with the link and viewport from `show`: it screenshots the page at that size and
      multiplies the marks onto it. Pins carry a CSS selector (`id`) and the tapped text.
+   - **Voice note:** the first `show` downloads the recording to `out/comments/ID.m4a`, writes
+     down the words with Whisper on this machine, and keeps them with the note. `[1]` in the words is where
+     pin 1 was dropped while they talked, so "make this [1] walnut and lower that [2]" is
+     about pins 1 and 2. A pin usually lands a word or two after the thing it means. Whisper
+     mishears names and numbers: check them against the pins and the picture, and ask in the
+     reply when a wrong word would change the work. Fix the kept words with
+     `comments.py transcript ID "text"`. `(no words heard)` means just that: say so in the
+     reply, don't guess. The first run downloads a model (about 500 MB).
 4. **When nothing was marked** (no pins, no pen), the note carries only the view. Recreate
    it: open the link in a browser at the note's viewport (same aspect ratio, or the
    framing changes), screenshot it, and for 3D raycast from the middle of the frame to see
@@ -49,6 +57,9 @@ and `scripts/comments.py`.
    `--status done` is the default; `wontfix` says why not; `open` asks a question back.
    **Replies are public.** Anyone who can open the page can read them. No private details,
    no names beyond what the note itself used, no internal links that leak anything.
+   Words from a voice note may show on the page too: if someone said something private,
+   shorten them with `transcript`, or remove the note with `delete ID --yes` (it takes the
+   recording as well; a row deleted in SQL leaves its recording behind). Ask the user first.
 7. Tell the user what came in and what you did, with the PR links.
 
 Don't reply "done" before the change is live: the person will go look.
@@ -101,9 +112,24 @@ Check both widths with a screenshot before shipping.
 
    in `.claude/settings.json`. `--hook` prints nothing when nothing is open, and never
    fails a session start (offline, logged out, no config: silent).
-5. **Test locally:** `wrangler d1 migrations apply <name> --local`, then `wrangler dev`, send
+5. **Voice notes (optional).** Copy `voice.js` and `voice.css` beside `comments.js`,
+   `voice-store.js` beside `worker.js`, `migrations/0002_voice.sql`, and `scripts/transcribe.py`
+   beside `comments.py`. Make a **private** bucket (`wrangler r2 bucket create <name>`; ask
+   first), bind it as `VOICE`, add the `ratelimits` block, and apply the migration before
+   deploying. Without the binding there is no recorder and nothing else changes, but the
+   files are still needed: `comments.js` and `worker.js` import them.
+   - **Who can listen.** Signed-in site (`AUTHOR_FROM_ACCESS`): everyone who can open the
+     page. Public site: only the owner, through `comments.py`; the page shows the length and
+     the words. `VOICE_PUBLIC = "1"` opens playback on a public site. Leave it off unless the user
+     asks: an open upload with open playback is a free host for anyone's audio.
+   - A `Permissions-Policy` header must allow `microphone=(self)`, and a
+     `Content-Security-Policy` needs `media-src 'self' blob:`. Recording needs HTTPS or localhost.
+   - If the site has a privacy page, add recordings to it.
+6. **Test locally:** `wrangler d1 migrations apply <name> --local`, then `wrangler dev`, send
    a note with a pin and a pen stroke, then `comments.py --local`, `show`, `reply`, and check
-   the reply on the page. `tools/demo.py` does the browser half for the example.
+   the reply on the page. `tools/demo.py` does the browser half for the example, and
+   `make dev-voice` + `make test-voice` records and plays with a fake microphone. Try a real iPhone
+   before relying on voice notes there.
 
 ## Lessons (each one happened)
 
@@ -144,10 +170,19 @@ Check both widths with a screenshot before shipping.
     landed below the finger. comments.js measures `getBoundingClientRect()` (again on
     `visualViewport` resize and at pen-down); `tools/demo.py pen` checks it.
 
+13. **"This" means nothing in a recording by itself.** People point while they talk, so a pin
+    dropped during a recording stores its second (`t`), and the transcript shows `[n]` there. A
+    pin from a take they threw away loses its time.
+14. **On a phone the recorder pushed Send out of the sheet.** The sheet is at most 40% of the
+    height, so the Send row sticks to its bottom. Then Record hid behind Send. Look at the panel on
+    a short phone (390x664) whenever something is added to it.
+
 ## Data
 
 `comments` table (`example/migrations/0001_comments.sql`): `id`, `created`, `page`,
 `author` (optional, typed by the sender), `body`, `link`, `view` (the page's own view
 string: a camera `px,py,pz,tx,ty,tz`, or a scroll `x,y`), `viewport` (`WxH`), `pins` (JSON
-`[{n, x, y, z, id, label}]`; 2D pins have page pixels and `z: null`), `strokes` (a count),
-`image` (data URL JPEG), `status` (`open|done|wontfix`), `reply`, `replied`.
+`[{n, x, y, z, id, label, t}]`; 2D pins have page pixels and `z: null`; `t` is seconds into the
+recording, only on pins dropped during one), `strokes` (a count),
+`image` (data URL JPEG), `status` (`open|done|wontfix`), `reply`, `replied`. With
+`0002_voice.sql`: `audio_key` (the R2 object), `audio_type`, `audio_bytes`, `audio_seconds`, `transcript`.

@@ -1,0 +1,39 @@
+/* voice.css: the recorder row and the player from voice.js. Everything is under .vn. Theme it with
+   the --vn- properties on a parent; without them it follows the Comment panel's own (--fb-*). */
+.vn, .vn-player {
+  --_accent: var(--vn-accent, var(--fb-accent, #2f5d7c)); --_on: var(--vn-on-accent, #fff);
+  --_mist: var(--vn-mist, var(--fb-mist, #f0ece5)); --_muted: var(--vn-muted, var(--fb-muted, #6b6f76));
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.vn [hidden] { display: none !important; }
+.vn .vn-btn {
+  flex: none; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; cursor: pointer;
+  background: var(--_mist); color: inherit; font: inherit; font-size: 14px;
+}
+.vn .vn-btn[aria-disabled=true] { opacity: .5; cursor: default; }
+.vn .vn-record { flex: 1; text-align: center; }
+.vn-dot { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: #d33a2c; }
+.vn-live { flex: 1; min-width: 96px; font-size: 14px; }
+.vn-time { font-variant-numeric: tabular-nums; }
+.vn[data-state=recording] .vn-live .vn-dot { animation: vn-pulse 1.4s ease-in-out infinite; }
+.vn[data-state=paused] .vn-live .vn-dot { background: var(--_muted); }
+@keyframes vn-pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .vn[data-state=recording] .vn-live .vn-dot { animation: none; } }
+.vn-slot { flex: 1 1 100%; }
+.vn-slot:empty { display: none; }
+.vn-say { flex: 1 1 100%; margin: 0; font-size: 13px; color: var(--_muted); }
+.vn-say:empty { display: none; }
+/* the dot and the timer already show it; a screen reader still hears "Recording." and a phone keeps Send in view */
+.vn[data-state=recording] .vn-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.vn-player { flex-wrap: wrap; }
+.vn-player .vn-play {
+  flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  background: var(--_accent); color: var(--_on); font: 14px/44px system-ui, sans-serif; text-align: center; text-decoration: none; margin: 0;
+}
+.vn-player .vn-seek { flex: 1; min-width: 60px; width: auto; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--_accent); }
+.vn-player .vn-time { flex: none; font-size: 12px; color: var(--_muted); }
+.vn-player .vn-bad { flex: 1 1 100%; font-size: 13px; }
+.vn-player .vn-bad:empty { display: none; }
+.vn-words { margin-top: 4px; font-size: 13px; }
+.vn :focus-visible, .vn-player :focus-visible { outline: 2px solid var(--_accent); outline-offset: 2px; }
