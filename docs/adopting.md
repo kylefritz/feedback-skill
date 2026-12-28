@@ -45,8 +45,8 @@ if (res) return res; // null: not a comments address, so carry on (and answer 40
 - **Public site:** leave `author` out. Notes keep the typed name, and only the site's owner can play
   a recording, unless `VOICE_PUBLIC` is `"1"`.
 - **The database has another binding:** `handleComments(request, { ...env, DB: env.COMMENTS }, …)`.
-- **Someone may listen and do nothing else:** call it with an `author` only when the method isn't
-  `POST` and the path ends in `/audio`.
+- **Someone may listen and do nothing else:** call it with an `author` only for a `GET` or `HEAD`
+  whose path ends in `/audio`.
 - **Caps** are `limits: { body, image, pins, view }`. A view may be 2,000 characters, and its link
   500 more.
 
@@ -56,11 +56,14 @@ Pictures go out `private, no-store` and posts from other sites are refused, on e
 
 - **Make room.** On a wide screen the panel is a sidebar `var(--fb-dock-w)` wide; on a phone, a sheet
   at the bottom, at most 40% of the height. An ordinary page moves over by itself. A full-window
-  canvas doesn't: see `body.fb-noting` in `example/public/index.html`.
+  canvas doesn't: see `body.fb-noting` in `example/public/index.html`, and measure the canvas with a
+  `ResizeObserver` (the window doesn't resize when the panel opens).
 - **Skip your own taps only while `isMarking()`**, and the same for whatever stops your keys or
   camera. With no tool on, the page should work as if the panel weren't there.
 - **Labels or buttons over a 3D canvas** take the tap before the model does. To let people pin what's
   under them: `body.fb-marking .your-label { pointer-events: none; }`.
+- **On a phone, a card of your own and the sheet can cover the whole model.** Clear it while someone
+  points or draws: `body.fb-marking .your-card { display: none; }`.
 - **`hold(false)` comes once**, when the ink is gone, not at every tap. If the page has other reasons
   to stop the camera (walking, a tour), letting go mustn't undo them:
   `hold: on => { controls.enabled = !on && !walking; }`.
@@ -120,6 +123,8 @@ Also different, in case something relies on it:
 - Earlier notes show `sam`, not `sam@example.com`, and `leaving it` for `wontfix`.
 - "Go there" waits until a drawing is sent or undone.
 - Pictures aren't cached any more, so opening one again fetches it again.
+- In the list of notes, `voice` says whether recordings can be played (`playback`), and a recording
+  has no `bytes`, which a fork's did.
 - `comments.py show ID` downloads a recording and writes down its words, where a fork had `audio ID`.
   For `transcript ID --file words.txt`, use `transcript ID "$(cat words.txt)"`.
 
