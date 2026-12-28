@@ -59,14 +59,28 @@ Pictures go out `private, no-store` and posts from other sites are refused, on e
   at the bottom, at most 40% of the height. An ordinary page moves over by itself. A full-window
   canvas doesn't: see `body.fb-noting` in `example/public/index.html`, and measure the canvas with a
   `ResizeObserver` (the window doesn't resize when the panel opens).
+- **A menu or card of your own at the right, or along the bottom of a phone,** would open under the
+  panel. Close the menu when Comment is pressed, and then:
+
+  ```css
+  /* a menu at the right: beside the panel, or in its place where there isn't room for both */
+  @media (min-width: 1101px) { body.fb-noting .your-menu { right: var(--fb-dock-w); } }
+  @media (max-width: 1100px) { body.fb-noting.your-menu-open .fb-panel { display: none; } }
+  /* a card, on a phone: above the sheet, and out of the way while someone points or draws */
+  @media (max-width: 700px) {
+    body.fb-noting .your-card { bottom: calc(40dvh + 8px); }
+    body.fb-marking .your-card { display: none; }
+  }
+  ```
+
 - **Skip your own taps only while `isMarking()`**, and the same for whatever stops your keys or
-  camera. With no tool on, the page should work as if the panel weren't there.
+  camera. With no tool and no drawing on, the page should work as if the panel weren't there.
 - **Labels or buttons over a 3D canvas** take the tap before the model does. To let people pin what's
   under them: `body.fb-marking .your-label { pointer-events: none; }`.
-- **On a phone, a card of your own and the sheet can cover the whole model.** Clear it while someone
-  points or draws: `body.fb-marking .your-card { display: none; }`.
-- **`hold(false)` comes once**, when the ink is gone, not at every tap. If the page has other reasons
-  to stop the camera (walking, a tour), letting go mustn't undo them:
+- **`hold(on)` stops the camera while there is a drawing**, which is on the screen and not on the
+  things: orbiting, and whatever moves by itself, like a tour. The panel keeps taps and menus away from
+  a drawing, and `isMarking()` your keys. `hold(false)` comes once, when the ink is gone. If the page
+  has other reasons to stop the camera, letting go mustn't undo them:
   `hold: on => { controls.enabled = !on && !walking; }`.
 - **Telemetry:** pass `onEvent(name, data)` and drop your own listeners on the Comment and Send
   buttons. `open`, `send` and `send-failed` come from the panel, `voice-…` from the recorder.
@@ -105,7 +119,8 @@ Copy the files, then do what applies. Each line is one thing to look for in the 
 
 1. **`isOpen()` becomes `isMarking()`** in the page's tap handler, and in whatever stops its keys or
    camera while people comment. The old panel cancelled every click outside itself while it was open,
-   so menus went dead; the new one takes only taps on the target, and only with Point on.
+   so menus went dead; the new one takes only taps on the target, and only with Point on, until
+   there is a drawing to protect.
 2. **Undo what worked around that:** CSS that hid menus or panels under `body.fb-noting`. Keep the
    rules that make room. Point and Pen now start off, so a test or a help text that taps right after
    opening has to press Point first.
@@ -117,6 +132,11 @@ Copy the files, then do what applies. Each line is one thing to look for in the 
    line above. The rows are the same, so going back to the old file works too.
 6. **Copy `comments-api.js` beside it.** Your `rules.js` still works. If it says `MAX_VIEW = 300`, a
    3D page with many options loses the end of a long view; the example now says 2000.
+
+**Lists of files have to learn the new ones:** which files may be uploaded, what a build copies from
+one folder to another, which changes make a publish step run, and what a formatter skips (it would
+otherwise edit the copied scripts). New since the older copies: `voice.js`, `voice.css`,
+`comments-api.js`, `voice-store.js` and `transcribe.py`.
 
 Also different, in case something relies on it:
 

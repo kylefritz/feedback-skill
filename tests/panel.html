@@ -114,6 +114,19 @@ test('the view is held while there is ink, and let go once', () => {
   press('act=undo'); press('act=undo'); press('tool=point'); is(seen.held, [true, false], 'let go');
 });
 
+test('nothing on the page moves the view under a drawing', () => {
+  const c = mountComments(viewer); c.open(); press('tool=pen'); tap(pen(), 200, 200); press('tool=pen');
+  const at = (x, y) => document.elementFromPoint(x, y), m = $('#menu').getBoundingClientRect(), said = () => $('.fb-toast').textContent.includes('drawing');
+  is([c.isMarking(), document.body.className], [true, 'fb-noting fb-marking'], 'the page leaves its keys and taps alone');
+  is([at(300, 200).className, at(m.left + 5, m.top + 5).className], ['fb-ink', 'fb-ink'], 'pen down, the ink still covers the model and the menu');
+  tap(pen(), 300, 200); is([said(), all('.fb-pin').length], [true, 0], 'a tap there says why');
+  $('#menu').click(); is(clicks.menu, 0, 'nor with the keyboard');
+  press('tool=point'); tap(model, 100, 100); $('#menu').click();
+  is([at(300, 200).id, all('.fb-pin').length, clicks.menu, said()], ['model', 1, 0, true], 'Point on: things can be pinned, and the menu still waits');
+  press('act=undo'); press('act=undo'); press('tool=point'); $('#menu').click(); tap(model, 100, 100);
+  is([clicks, c.isMarking(), at(300, 200).id], [{ menu: 1, model: 1 }, false, 'model'], 'undone: the page is back');
+});
+
 test('Go there puts the view back, but never moves it under a drawing', async () => {
   api.notes = [note()];
   mountComments(viewer).open(); await until(() => $('.fb-list [data-view]'), 'the note');
