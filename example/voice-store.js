@@ -1,17 +1,20 @@
-// voice-store.js: the server half of voice notes (public/voice.js is the browser half).
+// voice-store.js: the server half of voice notes (voice.js is the browser half). comments-api.js uses it.
 // Recordings live in a private R2 bucket, bound as VOICE. Nobody reaches the bucket itself: every
 // upload and every play goes through the Worker, so whatever guards /api/ guards the sound too.
 //
-//   voiceLimits(env)              {max_seconds, max_bytes, playback}, or null when there is no bucket.
+//   voiceLimits(env, play)        {max_seconds, max_bytes, playback}, or null when there is no bucket.
 //                                 Send it with the list of notes; the page shows its recorder only then.
 //   canPlay(env)                  may people on the page play recordings? Only behind a sign-in, or when
 //                                 the site says so: otherwise a public page is a free host for anyone's
-//                                 audio. The owner always can, with scripts/comments.py.
+//                                 audio. The owner always can, with scripts/comments.py. A Worker that
+//                                 checks its own sign-in passes `play` to voiceLimits and serveVoice,
+//                                 to both or neither: one alone shows players that don't play.
+//   fromElsewhere(request)        did another site send this? Its forms go out with the visitor's cookies.
 //   isUpload(request)             is this POST a note with a recording? (multipart, not JSON)
 //   readUpload(request, env, n)   {note, audio} checked, or {error, status}. n: most bytes of note JSON
 //   saveVoice(env, id, audio)     put it in the bucket -> its key
 //   dropVoice(env, key)           take it out again (the note's row couldn't be written)
-//   serveVoice(request, env, row) the sound, with Range (Safari won't play without it)
+//   serveVoice(request, env, row, play)  the sound, with Range (Safari won't play without it)
 //
 // The bucket is private, but the endpoints are only as private as the Worker makes them.
 export const MAX_SECONDS = 300, MAX_BYTES = 10_000_000;
@@ -23,7 +26,7 @@ const KINDS = {   // what a browser records, the extension it is kept under, and
 };
 
 export const canPlay = env => env.AUTHOR_FROM_ACCESS === '1' || env.VOICE_PUBLIC === '1';
-export const voiceLimits = env => (env.VOICE ? {max_seconds: MAX_SECONDS, max_bytes: MAX_BYTES, playback: canPlay(env)} : null);
+export const voiceLimits = (env, play = canPlay(env)) => (env.VOICE ? {max_seconds: MAX_SECONDS, max_bytes: MAX_BYTES, playback: play} : null);
 export const isUpload = request => /^multipart\/form-data\b/i.test(request.headers.get('content-type') || '');
 
 // The type as it will be stored and served: a known container, the codec if it is a plain one, and
@@ -35,9 +38,9 @@ export function audioKind(type, bytes) {
   return {type: m[2] ? `${base};codecs=${m[2].toLowerCase()}` : base, ext: kind.ext};
 }
 
-// A form post needs no preflight, so another site could send one with the visitor's sign-in cookie.
-// Browsers say where a request came from; one that says "elsewhere" is refused.
-function fromElsewhere(request) {
+// A form, or JSON sent as plain text, needs no preflight, so another site could post one with the
+// visitor's sign-in cookie. Browsers say where a request came from; one that says "elsewhere" is refused.
+export function fromElsewhere(request) {
   const site = request.headers.get('sec-fetch-site');
   if (site) return site !== 'same-origin' && site !== 'none';
   const origin = request.headers.get('origin');
@@ -88,10 +91,10 @@ export function rangeOf(header, size) {
 }
 
 // row: the note's {id, audio_key, audio_type, audio_bytes}
-export async function serveVoice(request, env, row) {
+export async function serveVoice(request, env, row, play = canPlay(env)) {
   const plain = (s, status, headers) => new Response(s, {status, headers: {'cache-control': 'no-store', ...headers}});
   if (request.method !== 'GET' && request.method !== 'HEAD') return plain('method', 405, {allow: 'GET, HEAD'});
-  if (!env.VOICE || !canPlay(env) || !row?.audio_key) return plain('not found', 404);
+  if (!env.VOICE || !play || !row?.audio_key) return plain('not found', 404);
   const size = row.audio_bytes, range = request.headers.has('if-range') ? null : rangeOf(request.headers.get('range'), size);
   if (range === 'bad') return plain('no such range', 416, {'content-range': `bytes */${size}`});
   const headers = {

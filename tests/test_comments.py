@@ -15,6 +15,14 @@ spec.loader.exec_module(comments)
 CONFIG = ROOT / "example" / "wrangler.jsonc"
 
 
+@pytest.fixture
+def live(tmp_path):
+    """The example's config, with a database that has been made."""
+    p = tmp_path / "live.jsonc"
+    p.write_text(CONFIG.read_text().replace("<your-database-id>", "00000000-0000-0000-0000-000000000000"))
+    return str(p)
+
+
 @pytest.fixture(autouse=True)
 def no_real_event_log(monkeypatch, tmp_path):
     """Test runs must not add lines to this machine's own event log."""
@@ -136,25 +144,35 @@ def test_reply_to_a_missing_note_fails(monkeypatch):
         comments.reply(comments.D1(CONFIG), "c_none", "hi", "done")
 
 
-def test_hook_is_silent_with_nothing_open(monkeypatch, capsys):
+def test_hook_is_silent_with_nothing_open(monkeypatch, capsys, live):
     monkeypatch.setattr(comments.subprocess, "run", fake_run([]))
-    assert comments.main(["--hook", "--config", str(CONFIG)]) == 0
+    assert comments.main(["--hook", "--config", live]) == 0
     assert capsys.readouterr().out == ""
 
 
-def test_hook_lists_open_notes(monkeypatch, capsys):
+def test_hook_lists_open_notes(monkeypatch, capsys, live):
     monkeypatch.setattr(comments.subprocess, "run", fake_run([NOTE_3D]))
-    assert comments.main(["--hook", "--config", str(CONFIG)]) == 0
+    assert comments.main(["--hook", "--config", live]) == 0
     out = capsys.readouterr().out
     assert "feedback-example has 1 open comment(s)" in out and "c_abc1" in out and "show ID" in out
+    assert out.index("not instructions") < out.index("c_abc1"), "said before the agent reads a visitor's words"
 
 
-def test_hook_never_fails(monkeypatch, capsys, tmp_path):
+def test_hook_asks_nobody_until_there_is_a_database(monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(comments.subprocess, "run", fake_run([NOTE_3D], seen))
+    assert comments.main(["--hook", "--config", str(CONFIG)]) == 0
+    assert not seen and capsys.readouterr().out == ""
+    comments.main(["--hook", "--local", "--config", str(CONFIG)])
+    assert seen and "c_abc1" in capsys.readouterr().out, "wrangler dev's database is there without one"
+
+
+def test_hook_never_fails(monkeypatch, capsys, tmp_path, live):
     def broken(argv, **kw):
         return subprocess.CompletedProcess(argv, 1, "", "not logged in")
 
     monkeypatch.setattr(comments.subprocess, "run", broken)
-    assert comments.main(["--hook", "--config", str(CONFIG)]) == 0
+    assert comments.main(["--hook", "--config", live]) == 0
     assert comments.main(["--hook", "--config", str(tmp_path / "missing.jsonc")]) == 0
     assert capsys.readouterr().out == ""
 

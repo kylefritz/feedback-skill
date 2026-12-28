@@ -32,9 +32,9 @@ white. `tools/overlay.py` screenshots the page at the note's viewport and puts t
 The Comment panel docks at the side of the page instead of sitting on it: a right-hand
 sidebar (340px) on a wide screen, a bottom sheet of at most 40% of the height on a phone
 that folds down to its header. You keep orbiting, scrolling and tapping the page with it
-open; that's how pins get dropped. Never turn it into a centred modal. While it's open,
-`<body>` has the class `fb-noting`, so a page can move its own right-hand controls out of
-the way by `var(--fb-dock-w)`.
+open, and the page's own menus work too: only Point takes a tap, and only on the thing people are
+commenting on. Never turn it into a centred modal. While it's open, `<body>` has the class
+`fb-noting`, so a page can move its own right-hand controls out of the way by `var(--fb-dock-w)`.
 
 ## Say it instead
 
@@ -65,8 +65,8 @@ fake microphone, not yet on a real iPhone.
    things (taps drop numbered pins) or Pen (they draw); both start off, so the page still works. The page posts JSON to `/api/comments`: the note, pins, the view (camera or
    scroll), the viewport, a deep link, and a JPEG of what they saw with the ink and pins
    drawn in (≤1600 px wide).
-2. **The Worker** checks it (page whitelist, honeypot, size caps, link origin) and stores a
-   row in D1.
+2. **The Worker** checks it (page whitelist, honeypot, size caps, link origin, not posted from another
+   site) and stores a row in D1.
 3. **A session starts.** A SessionStart hook runs `comments.py --hook`, so Claude opens
    with the open notes in context. Silent when there are none.
 4. **The agent** runs `comments.py show ID`, *looks at the picture* (pen marks exist only
@@ -91,17 +91,21 @@ c_mwfwb9by8npr  2026-11-14 04:18Z  desk  [open]
 $ uv run scripts/comments.py --config example/wrangler.jsonc --local show c_mwfwb9by8npr
 $ uv run scripts/comments.py --config example/wrangler.jsonc --local reply c_mwfwb9by8npr "Walnut now (PR #12)."
 $ uv run tools/demo.py send    # or let Playwright do the person's part (and the screenshots)
-$ make test                    # pytest (comments.py, catalog) + node --test (worker.js, voice)
+$ make test                    # pytest (comments.py, catalog, the panel in a headless Chrome) + node --test (the server)
 $ make dev-voice               # with voice notes playable on the page; `make test-voice` records some
 ```
 
 ## Put it on your site
 
+Copy the files and leave them as they are; what's particular to your site goes in the mount call and
+your own Worker. [docs/adopting.md](docs/adopting.md) has the list, how to mount the server in a Worker
+you already have, and what to change when upgrading an older copy. From nothing:
+
 1. **D1:** `wrangler d1 create feedback-comments`; put its id and your account id in
    `example/wrangler.jsonc` (the `<your-...>` placeholders), and your site's origin in
    `ALLOWED_ORIGINS`. Then `wrangler d1 migrations apply feedback-comments --remote`.
-2. **Worker:** `worker.js` and `rules.js` beside your static files, with
-   `"run_worker_first": ["/api/*"]` so only the API runs code. `wrangler deploy`.
+2. **Worker:** `worker.js`, `rules.js`, `comments-api.js` and `voice-store.js` outside your public
+   folder, with `"run_worker_first": ["/api/*"]` so only the API runs code. `wrangler deploy`.
 3. **Pages:** list them in `pages.json` (the server's whitelist), add `comments.css` and
    `comments.js`, and mount it:
 
@@ -135,8 +139,8 @@ If the page is behind a login, the note should say who wrote it without asking. 
 - pass `me: './api/me'` to `mountComments`; the panel shows the email where the name box was.
 
 Trust the header only when Access covers the whole hostname and the `workers.dev` and preview
-URLs are off. A stricter site verifies the `Cf-Access-Jwt-Assertion` token itself and passes
-the email in.
+URLs are off. A stricter site verifies the `Cf-Access-Jwt-Assertion` token itself, mounts
+`handleComments` and passes the email in as `author`.
 
 ## The skill
 
@@ -161,13 +165,15 @@ feedback to Anthropic instead of running this skill.
 | `example/public/flat.html` | a plain page with one |
 | `example/public/pages.json` | the catalog: the only pages the server takes notes for |
 | `example/public/voice.js`, `voice.css`, `example/voice-store.js` | the recorder and player, and their server half (upload checks, R2, Range); they work without the rest |
-| `example/worker.js`, `rules.js` | `POST /api/comments`, `GET /api/comments?page=`, `GET /api/comments/ID.jpg`, `GET /api/comments/ID/audio` |
+| `example/comments-api.js` | the server, to mount in any Worker: `POST /api/comments`, `GET /api/comments?page=`, `GET /api/comments/ID.jpg`, `GET /api/comments/ID/audio`, `GET /api/me` |
+| `example/worker.js`, `rules.js` | the example's own Worker around it, and what it accepts |
 | `example/migrations/` | the D1 table, and its voice columns |
+| `docs/adopting.md` | the files a site copies, mounting the server, upgrading an older copy |
 | `scripts/comments.py` | list, `show`, `reply`, `transcript`, `delete`, `--hook`, `--local` |
 | `scripts/transcribe.py` | a recording's words with their times, on this machine |
 | `tools/overlay.py` | a 2D note's marks back on a screenshot of the page |
 | `tools/demo.py` | drives the example in Playwright and takes these screenshots |
-| `tests/` | quoting and config parsing, catalog = whitelist, the worker against a fake D1 |
+| `tests/` | the panel in a real browser, the server against a fake D1 and older tables on SQLite, `comments.py`, catalog = whitelist |
 
 ## Trade-offs
 

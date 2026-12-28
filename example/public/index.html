@@ -12,7 +12,11 @@
   header { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 16px; right: 16px; display: flex; gap: 12px; align-items: baseline; pointer-events: none; }
   header h1 { margin: 0; font-size: 17px; }
   header a { pointer-events: auto; color: #2f5d7c; font-size: 14px; }
-  body.fb-noting header { display: none; }
+  /* the Comment panel docks on the right of a wide screen: the model and the header make room */
+  @media (min-width: 701px) {
+    body.fb-noting #view { width: calc(100% - var(--fb-dock-w)); }
+    body.fb-noting header { right: calc(var(--fb-dock-w) + 16px); }
+  }
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 </head>

@@ -20,10 +20,10 @@ comments:        ## open notes in the local database (ALL=1 for every note)
 
 test: test-py test-worker   ## everything CI runs
 
-test-py:         ## comments.py, the catalog/whitelist check
+test-py:         ## comments.py, the catalog/whitelist check, the panel in a headless Chrome
 	uv run --with pytest pytest -q tests
 
-test-worker:     ## worker.js validation against a fake D1
+test-worker:     ## the server, against a fake D1 and a real SQLite
 	node --test tests/worker.test.mjs tests/voice.test.mjs
 
 deploy:          ## yours: placeholders in example/wrangler.jsonc filled in first
