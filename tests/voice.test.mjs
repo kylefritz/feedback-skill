@@ -1,10 +1,11 @@
-// Voice notes on the server: worker.js and voice-store.js with a stand-in database and bucket. What is
+// Voice notes on the server: comments-api.js and voice-store.js with a stand-in database and bucket. What is
 // taken, what is refused, who may listen, that a failure leaves nothing behind, and Range.
 //   node --test tests/voice.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { handleComments } from '../example/comments-api.js';
 import worker from '../example/worker.js';
-import { audioKind, MAX_BYTES, MAX_SECONDS, rangeOf } from '../example/voice-store.js';
+import { audioKind, MAX_BYTES, MAX_SECONDS, rangeOf, serveVoice, voiceLimits } from '../example/voice-store.js';
 import { clock, FORMATS, micProblem, pickFormat } from '../example/public/voice.js';
 
 const MP4 = new Uint8Array(1000); MP4.set([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70]);
@@ -32,6 +33,7 @@ function site({ dbDown = false, bucketDown = false, bucket = true, vars = { VOIC
     } }),
   };
   const go = (path, init) => worker.fetch(new Request(HOST + path, init), env);
+  const as = (author, path, init) => handleComments(new Request(HOST + path, init), env, { pages: new Set(['desk']), author });
   async function send({ c = note, bytes = MP4, type = FORMATS[0], seconds = 12.34, headers = {}, length } = {}) {
     const f = new FormData();
     f.append('note', typeof c === 'string' ? c : JSON.stringify(c));
@@ -40,7 +42,7 @@ function site({ dbDown = false, bucketDown = false, bucket = true, vars = { VOIC
     const r = new Request(HOST, { method: 'POST', body: f }), body = await r.arrayBuffer();
     return go('/api/comments', { method: 'POST', body, headers: { 'content-type': r.headers.get('content-type'), 'content-length': String(length ?? body.byteLength), ...headers } });
   }
-  return { rows, files, sql, go, send };
+  return { rows, files, sql, go, as, send };
 }
 const quietly = async fn => { const e = console.error; console.error = () => {}; try { return await fn(); } finally { console.error = e; } };
 
@@ -70,6 +72,24 @@ test('a public page keeps recordings to its owner unless it says otherwise', asy
     const s = site({ vars }), { id } = await (await s.send()).json();
     assert.equal((await (await s.go('/api/comments?page=desk')).json()).voice.playback, playback);
     assert.equal((await s.go(`/api/comments/${id}/audio`)).status, playback ? 200 : 404, JSON.stringify(vars));
+  }
+});
+
+test('a Worker with its own sign-in says who may listen', async () => {
+  const env = { VOICE: { get: async () => ({ body: MP4 }) } }, row = { audio_key: 'voice/c_1.m4a', audio_type: 'audio/mp4', audio_bytes: 1000 };
+  const get = play => serveVoice(new Request(HOST), env, row, play);
+  assert.deepEqual([voiceLimits(env).playback, (await get()).status], [false, 404]);
+  assert.deepEqual([voiceLimits(env, true).playback, (await get(true)).status], [true, 200]);
+  assert.equal((await serveVoice(new Request(HOST), { ...env, VOICE_PUBLIC: '1' }, row, false)).status, 404);
+});
+
+test('mounted: someone signed in may listen, and nobody else', async () => {
+  const s = site({ vars: {} }), { id } = await (await s.send()).json();
+  for (const [author, playback, status] of [['sam@example.com', true, 200], [null, false, 404]]) {
+    assert.equal((await (await s.as(author, '/api/comments?page=desk')).json()).voice.playback, playback);
+    const r = await s.as(author, `/api/comments/${id}/audio`);
+    assert.equal(r.status, status, String(author));
+    assert.match(r.headers.get('cache-control'), /^private|^no-store/);
   }
 });
 

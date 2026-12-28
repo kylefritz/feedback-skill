@@ -1,10 +1,11 @@
-// comments.js: a Comment button for any web page. Plain JS, no framework, no build step.
+// comments.js: a Comment button for any web page. Plain JS, no framework, no build step. Copy it,
+// don't edit it: what a page needs to say goes in the adapter below, and its looks in CSS variables.
 //
 // Someone writes a note and sends it. If they turn on Point at things, taps drop numbered pins;
 // with the Pen on, they draw. Both start off, and pressing one again turns it off. The note goes
-// to POST /api/comments (worker.js stores it in D1) with a JPEG of what they were looking at, pins
-// and ink drawn in. A coding agent reads it with scripts/comments.py, acts on it and replies; the
-// reply shows under "Earlier notes".
+// to POST /api/comments (comments-api.js stores it in D1) with a JPEG of what they were looking
+// at, pins and ink drawn in. A coding agent reads it with scripts/comments.py, acts on it and
+// replies; the reply shows under "Earlier notes".
 //
 // The page tells this module how to find things, through an adapter:
 //
@@ -18,9 +19,12 @@
 //     view(),                  // -> string: camera or scroll, stored and handed back to goTo
 //     goTo(view),              // put the page back where a note was written
 //     link(),                  // -> deep link to this view
-//     hold(on),                // stop the camera or scrolling while there is ink on screen
+//     hold(on),                // stop the camera or scrolling: true while there is ink on screen,
+//                              //   false once when it is gone
 //     button,                  // optional: your own Comment button (else one is added)
-//     onEvent(name, data),     // optional: telemetry for voice notes: names, lengths, sizes, never sound
+//     onEvent(name, data),     // optional, telemetry: open, send, send-failed and voice.js's own
+//                              //   (voice-record, voice-play, ...). Counts, lengths and sizes, never
+//                              //   words or sound
 //     me,                      // optional: URL answering {email} when the site has sign-in
 //                              //   (e.g. Cloudflare Access); the panel shows who is signed in
 //                              //   instead of a name box, and the server stamps the author
@@ -29,27 +33,40 @@
 // The panel never blocks the page: it docks as a right-hand sidebar (var(--fb-dock-w), 340px)
 // on a wide screen and as a foldable bottom sheet, at most 40% of the height, on a phone.
 // While it is open <body> has class fb-noting, so the page can move its own right-hand
-// controls out of the sidebar's way. With no tool on, the page works as it always does; with Point
-// on, only taps on the target are taken; the Pen covers the page until it is turned off.
+// controls out of the sidebar's way; while a tool is on it has fb-marking too. With no tool on, the
+// page works as it always does; with Point on, only taps on the target are taken; the Pen covers
+// the page until it is turned off.
 //
-// Voice notes: where the server has a bucket for them, the panel can record. The recorder keeps
-// going while people tap the page, and each pin remembers the second it was dropped, so "make
-// this one walnut" can be matched to the pin it means.
+// Voice notes: where the server has a bucket for them, the panel can record, and only then does it
+// fetch voice.js and voice.css (keep them beside this file). The recorder keeps going while people
+// tap the page, and each pin remembers the second it was dropped, so "make this one walnut" can be
+// matched to the pin it means.
 //
 // It returns {open, close, isOpen, isMarking, tick, refresh}. Skip the page's own tap handling while
 // isMarking() (a tool is on), not while isOpen(). Call tick() every frame in a 3D render
 // loop so pins follow the camera; on a 2D page scrolling and resizing call it for you.
 // domAdapter() below is a ready adapter for an ordinary page (pins on elements).
 
-import { clock, mountPlayer, mountRecorder, voiceForm } from './voice.js';
-
 const INK = '#ff5a36', TAP_SLOP_PX = 6, MAX_PICTURE_PX = 1600, MAX_IMAGE_CHARS = 1_400_000;
+
+let files; // voice.js and its styles, once for the page
+function voiceFiles() {
+  return files ??= import('./voice.js').then(js => new Promise(ready => {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet'; css.href = new URL('./voice.css', import.meta.url);
+    css.onload = css.onerror = () => ready(js); // without its looks it still records
+    document.head.append(css);
+  }), e => { files = null; throw e; });
+}
 
 export function mountComments(o) {
   const api = o.api || './api/comments', key = o.storageKey || 'feedback-author';
   // tool: 'point', 'pen' or null (neither: the page works as usual)
-  let open = false, tool = null, pins = [], strokes = [], undo = [], live = null, press = null;
-  let recorder = null, players = [];
+  let open = false, tool = null, pins = [], strokes = [], undo = [], live = null, press = null, held = false;
+  let voice = null, recorder = null, players = []; // voice: voice.js, once it is here
+  const isMarking = () => open && tool !== null;
+  // the page's telemetry; if it throws, that must not cost anyone their note
+  const tell = (name, data = {}) => { try { o.onEvent?.(name, data); } catch (e) { console.error(e); } };
 
   const root = document.createElement('div');
   root.className = 'fb';
@@ -98,7 +115,7 @@ export function mountComments(o) {
   // z-index): above it, it would take the pen's taps on Send.
   // The canvas is sized and drawn from its own on-screen box, not innerWidth/innerHeight: on a
   // phone the fixed box and innerHeight differ while the address bar shows or hides, and the
-  // strokes were stretched onto the taller box, landing below the finger (Kyle, 2026-11-27).
+  // strokes were stretched onto the taller box, landing below the finger.
   let box = { left: 0, top: 0, width: innerWidth, height: innerHeight };
   function sizeInk() {
     const b = ink.getBoundingClientRect();
@@ -123,9 +140,13 @@ export function mountComments(o) {
     paint(g);
   }
 
-  // The view holds still while there is ink on it: the ink is on the screen, not on the things.
+  // The view holds still while there is ink on it: the ink is on the screen, not on the things. The
+  // page hears "let go" once, not at every tap: it may be standing still for a reason of its own.
   function sync() {
-    o.hold?.(open && (tool === 'pen' || strokes.length > 0));
+    const hold = open && (tool === 'pen' || strokes.length > 0);
+    if (hold || held) o.hold?.(hold);
+    held = hold;
+    document.body.classList.toggle('fb-marking', isMarking());
     root.classList.toggle('fb-inking', open && tool === 'pen');
     const talking = recorder?.state() === 'recording';
     panel.classList.toggle('fb-recording', talking);
@@ -169,20 +190,21 @@ export function mountComments(o) {
   // Voice notes: a recorder under the text, and the sound of each earlier note that has one.
   const quiet = () => { for (const p of players) p.stop(); };
   function recorderOn(limits) {
-    if (!limits || recorder) return;
+    if (recorder) return;
     let ready = false;
-    recorder = mountRecorder({ maxSeconds: limits.max_seconds, maxBytes: limits.max_bytes, onEvent: o.onEvent, onState: () => { if (ready) sync(); } });
+    recorder = voice.mountRecorder({ maxSeconds: limits.max_seconds, maxBytes: limits.max_bytes, onEvent: tell, onState: () => { if (ready) sync(); } });
     ready = true;
     note.after(recorder.el);
     panel.classList.add('fb-voice');
     const who = document.createElement('div');
     who.className = 'fb-heard';
-    who.textContent = limits.playback ? 'Anyone who can open this page can play a voice note.'
+    who.textContent = limits.playback !== false ? 'Anyone who can open this page can play a voice note.'
       : 'Only the site’s owner can play a voice note. Its words may show here as text.';
     recorder.el.after(who);
   }
 
   function setOpen(on) {
+    if (on && !open) tell('open');
     open = on; panel.hidden = !on; button.hidden = on; fold(false);
     document.body.classList.toggle('fb-noting', on);
     tool = null; press = null;
@@ -280,49 +302,58 @@ export function mountComments(o) {
     };
     send.disabled = true;
     try {
-      const r = await fetch(api, clip ? { method: 'POST', body: voiceForm(payload, clip) }
+      const r = await fetch(api, clip ? { method: 'POST', body: voice.voiceForm(payload, clip) }
         : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
       if (!r.ok) throw Error((await r.json().catch(() => ({}))).error || r.status);
+      tell('send', { pins: pins.length, strokes: strokes.length, seconds: clip?.seconds ?? 0 });
       // Keep the tool they were using. Resetting to Point turns their next circle into an orbit.
       if (clip) recorder.clear();
       note.value = ''; clear(); sync(); toast('Sent. Thanks!'); refresh(true);
     } catch (e) {
       console.error(e); toast('That didn’t send. Try again in a moment.');
+      tell('send-failed', { reason: e.message });
       if (clip) recorder.say('Not sent yet. Your recording is still here: press Send to try again.');
     }
     finally { send.disabled = false; }
   };
 
   // Earlier notes for this page, with the agent's replies.
+  const by = c => c.author?.split('@')[0] || c.author || 'Someone'; // signed in, the author is an address
+  const STATUS = { wontfix: 'leaving it' };
   const esc = s => String(s ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
   async function refresh(openList) {
     const list = $('.fb-list'), ol = list.querySelector('ol'), summary = list.querySelector('summary');
     try {
       const r = await fetch(`${api}?page=${encodeURIComponent(o.page)}`, { cache: 'no-store' });
       if (!r.ok) throw Error(r.status);
-      const { comments, voice } = await r.json();
-      recorderOn(voice);
+      const { comments, voice: limits } = await r.json();
+      if (limits) voice ??= await voiceFiles().catch(e => { console.error(e); return null; }); // text notes work without it
+      if (limits && voice) recorderOn(limits);
+      const plays = limits && voice && limits.playback !== false; // a server from before that setting says nothing
       quiet(); players = [];
       summary.textContent = `Earlier notes (${comments.length})`;
       if (openList) list.open = true;
       ol.innerHTML = comments.map(c => `<li>
-<div class="fb-meta">${esc(c.author || 'Someone')} · ${new Date(c.created).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · <span class="fb-status" data-status="${esc(c.status)}">${esc(c.status)}</span></div>
+<div class="fb-meta">${esc(by(c))} · ${new Date(c.created).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · <span class="fb-status" data-status="${esc(c.status)}">${esc(STATUS[c.status] || c.status)}</span></div>
 ${esc(c.body) || (c.audio ? '' : '<i>(drawing only)</i>')}
-${c.audio ? `<div data-voice="${esc(c.id)}">${voice.playback ? '' : `<i>Voice note, ${clock(c.audio.seconds)}</i>`}</div>` : ''}${c.transcript ? `<div class="vn-words">“${esc(c.transcript)}”</div>` : ''}
+${c.audio ? `<div data-voice="${esc(c.id)}">${plays ? '' : `<i>Voice note${voice ? `, ${voice.clock(c.audio.seconds)}` : ''}</i>`}</div>` : ''}${c.transcript ? `<div class="vn-words">“${esc(c.transcript)}”</div>` : ''}
 ${c.pins.length ? `<div class="fb-meta">${c.pins.map(p => `${p.n}: ${esc(p.label || 'a spot')}`).join(' · ')}</div>` : ''}
 ${c.reply ? `<div class="fb-reply">${esc(c.reply)}</div>` : ''}
 <div class="fb-acts"><button type="button" data-view="${esc(c.view)}">Go there</button>${c.has_image ? `<a href="${api}/${esc(c.id)}.jpg" target="_blank" rel="noopener">Picture</a>` : ''}</div></li>`).join('') || '<li class="fb-meta">No notes yet.</li>';
-      if (voice?.playback) ol.querySelectorAll('[data-voice]').forEach(at => {
+      if (plays) ol.querySelectorAll('[data-voice]').forEach(at => {
         const c = comments.find(n => n.id === at.dataset.voice);
-        const p = mountPlayer({ src: `${api}/${c.id}/audio`, seconds: c.audio.seconds, label: `Voice note from ${c.author || 'someone'}`, onEvent: o.onEvent });
+        const p = voice.mountPlayer({ src: `${api}/${c.id}/audio`, seconds: c.audio.seconds, label: `Voice note from ${by(c)}`, onEvent: tell });
         players.push(p); at.append(p.el);
       });
-      ol.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => { o.goTo(b.dataset.view); tick(); }; });
+      ol.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => {
+        if (strokes.length) { toast('Send or undo your drawing first: it would end up over the wrong spot.'); return; }
+        o.goTo(b.dataset.view); tick();
+      }; });
     } catch (e) { console.error(e); summary.textContent = 'Earlier notes (couldn’t load)'; }
   }
 
   sync();
-  return { open: () => setOpen(true), close: () => setOpen(false), isOpen: () => open, isMarking: () => open && tool !== null, tick, refresh };
+  return { open: () => setOpen(true), close: () => setOpen(false), isOpen: () => open, isMarking, tick, refresh };
 }
 
 // An adapter for an ordinary page: a pin lands on the element under the tap and follows it

@@ -1,7 +1,11 @@
-// worker.js against a fake D1: what it accepts, what it refuses, what it stores.
+// worker.js, and comments-api.js mounted in a site's own Worker: what they accept, refuse and store,
+// against a fake D1 and, for the tables sites already have, a real SQLite.
 //   node --test tests/worker.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { handleComments } from '../example/comments-api.js';
 import worker from '../example/worker.js';
 import { PAGES, MAX_IMAGE } from '../example/rules.js';
 
@@ -121,4 +125,125 @@ test('/api/me says who is signed in, and nobody when Access authors are off', as
   const req = () => new Request('https://notes.example.com/api/me', { headers: { 'cf-access-authenticated-user-email': 'sam@example.com' } });
   assert.deepEqual(await (await worker.fetch(req(), { ...env(), AUTHOR_FROM_ACCESS: '1' })).json(), { email: 'sam@example.com' });
   assert.deepEqual(await (await worker.fetch(req(), env())).json(), { email: null });
+});
+
+// ---- comments-api.js, mounted in a Worker that has its own pages and its own sign-in
+
+const HOST = 'https://notes.example.com';
+const mounted = (path, { init, env: e = env(), ...o } = {}) => handleComments(new Request(HOST + path, init), e, { pages: PAGES, ...o });
+const send = (note, o = {}) => mounted('/api/comments', { ...o, init: { method: 'POST', headers: { 'content-type': 'application/json', ...o.headers }, body: JSON.stringify(note) } });
+
+test('mounted: anything that is not a comments address is left to the site', async () => {
+  for (const path of ['/', '/api/visits', '/api/comments/nope', '/api/comments/c_1.png', '/api/commentsx']) assert.equal(await mounted(path), null, path);
+  assert.equal((await mounted('/api/comments', { init: { method: 'DELETE' } })).status, 405);
+});
+
+test('mounted with a sign-in: the author is who the site says, whatever the note or a header claims', async () => {
+  const db = fakeDB();
+  const r = await send({ ...good, author: 'Someone Else' }, { env: env(db), author: 'sam@example.com', headers: { 'cf-access-authenticated-user-email': 'eve@example.com' } });
+  assert.equal(r.status, 201);
+  assert.equal(db.calls[0].args[3], 'sam@example.com');
+  assert.deepEqual(await (await mounted('/api/me', { author: 'sam@example.com' })).json(), { email: 'sam@example.com' });
+  assert.deepEqual(await (await mounted('/api/me')).json(), { email: null });
+});
+
+test('signed in, the hidden field is ignored: a browser that fills it in must not lose the note', async () => {
+  const db = fakeDB(), r = await send({ ...good, website: 'filled in by the browser' }, { env: env(db), author: 'sam@example.com' });
+  assert.equal(r.status, 201);
+  assert.equal(db.calls.length, 1);
+});
+
+test('no browser or cache keeps a picture or a list of notes', async () => {
+  const e = env(fakeDB([{ id: 'c_1', pins: '[]', image: 'data:image/jpeg;base64,/9j/' }]));
+  for (const author of [undefined, 'sam@example.com']) {
+    assert.equal((await mounted('/api/comments/c_1.jpg', { env: e, author })).headers.get('cache-control'), 'private, no-store');
+    assert.match((await mounted('/api/comments?page=desk', { env: e, author })).headers.get('cache-control'), /no-store/);
+  }
+  const r = await worker.fetch(new Request(`${HOST}/api/comments/c_1.jpg`), { ...e, AUTHOR_FROM_ACCESS: '1' });
+  assert.equal(r.headers.get('cache-control'), 'private, no-store');
+});
+
+test('another site cannot post a note with a visitor’s sign-in', async () => {
+  for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'same-site' }, { origin: 'https://elsewhere.example.org' }]) {
+    const db = fakeDB(), r = await send(good, { env: env(db), author: 'sam@example.com', headers });
+    assert.equal(r.status, 403, JSON.stringify(headers));
+    assert.equal(db.calls.length, 0);
+  }
+  for (const headers of [{ 'sec-fetch-site': 'same-origin' }, { origin: HOST }, {}]) assert.equal((await send(good, { headers })).status, 201, JSON.stringify(headers));
+});
+
+test('a long view and its link are kept whole, and a site can set its own caps', async () => {
+  const view = 'option=value&'.repeat(150) + 'cam=1,2,3,4,5,6', db = fakeDB(); // a 3D page's whole state; the camera is last
+  assert.equal((await send({ ...good, view, link: `${HOST}/?${view}` }, { env: env(db) })).status, 201);
+  assert.deepEqual([db.calls[0].args[6], db.calls[0].args[5]], [view, `${HOST}/?${view}`]);
+  const db2 = fakeDB();
+  await send({ ...good, body: 'x'.repeat(100), pins: [{ x: 1, y: 1 }, { x: 2, y: 2 }] }, { env: env(db2), limits: { body: 10, pins: 1 } });
+  assert.deepEqual([db2.calls[0].args[4].length, JSON.parse(db2.calls[0].args[8]).length], [10, 1]);
+});
+
+test('a link may point at the site itself without ALLOWED_ORIGINS, and nowhere else', async () => {
+  const e = { ...env(), ALLOWED_ORIGINS: undefined };
+  assert.equal((await send(good, { env: e })).status, 201);
+  assert.equal((await send({ ...good, link: 'https://elsewhere.example.org/' }, { env: e })).status, 400);
+});
+
+// ---- on real SQLite, with the tables sites already have
+
+const migration = name => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
+const CURRENT = migration('example/migrations/0001_comments.sql'), VOICE = migration('example/migrations/0002_voice.sql');
+
+/** D1's calls on a real SQLite. */
+function sqlite(...sql) {
+  const db = new DatabaseSync(':memory:');
+  for (const s of sql) db.exec(s);
+  return { db, prepare: q => ({ bind: (...a) => ({
+    run: async () => db.prepare(q).run(...a), all: async () => ({ results: db.prepare(q).all(...a) }), first: async () => db.prepare(q).get(...a) ?? null }) }) };
+}
+const bucket = () => ({ files: new Map(), async put(k, v) { this.files.set(k, v); }, async delete(k) { this.files.delete(k); }, async get(k) { return this.files.has(k) ? { body: this.files.get(k) } : null; } });
+const plain = o => ({ ...o }); // node:sqlite rows have no prototype
+const listed = async (DB, more = {}) => (await (await mounted('/api/comments?page=desk', { env: { ...env(DB), ...more } })).json()).comments;
+
+async function recording() {
+  const bytes = new Uint8Array(400); bytes.set([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70]);
+  const f = new FormData();
+  f.append('note', JSON.stringify({ ...good, body: 'said' })); f.append('seconds', '3'); f.append('audio', new Blob([bytes], { type: 'audio/mp4' }), 'voice');
+  const r = new Request(HOST, { method: 'POST', body: f }), body = await r.arrayBuffer();
+  return { method: 'POST', body, headers: { 'content-type': r.headers.get('content-type'), 'content-length': String(body.byteLength) } };
+}
+
+test('a table from before voice notes works as it is; the migration only adds to it', async () => {
+  const DB = sqlite(CURRENT, `CREATE TABLE visits (at TEXT, who TEXT); INSERT INTO visits VALUES ('2026-01-01', 'sam');
+    INSERT INTO comments (id, created, page, author, body, link, view, pins, strokes, status, reply)
+    VALUES ('c_old', '2026-01-01T00:00:00Z', 'desk', 'Sam', 'An old note', '${HOST}/', '1,2,3,4,5,6', '[{"n":1,"x":1,"y":2,"z":3,"id":"desk","label":"Desk"}]', 2, 'done', 'Walnut now')`);
+  const old = plain(DB.db.prepare("SELECT * FROM comments WHERE id = 'c_old'").get());
+  assert.equal((await send(good, { env: env(DB) })).status, 201, 'a note goes in before the migration');
+  assert.deepEqual((await listed(DB)).map(c => [c.body, c.status, c.audio]), [[good.body, 'open', null], ['An old note', 'done', null]]);
+
+  DB.db.exec(VOICE);
+  const now = plain(DB.db.prepare("SELECT * FROM comments WHERE id = 'c_old'").get());
+  for (const k of Object.keys(old)) assert.equal(now[k], old[k], `${k} is as it was`);
+  assert.deepEqual(plain(DB.db.prepare('SELECT * FROM visits').get()), { at: '2026-01-01', who: 'sam' }, 'and so are the site’s other tables');
+  assert.equal((await send(good, { env: env(DB) })).status, 201, 'still no bucket');
+  const more = { VOICE: bucket() };
+  assert.equal((await mounted('/api/comments', { env: { ...env(DB), ...more }, author: 'sam@example.com', init: await recording() })).status, 201);
+  const notes = await listed(DB, more);
+  assert.equal(notes.length, 4);
+  assert.deepEqual(notes.find(c => c.body === 'said').audio, { type: 'audio/mp4', seconds: 3 });
+  assert.equal(notes.find(c => c.id === 'c_old').reply, 'Walnut now');
+});
+
+test('3d-model-skill’s table: its columns stay, get written too, and its notes show', async () => {
+  const DB = sqlite(`CREATE TABLE comments (id TEXT PRIMARY KEY, created TEXT NOT NULL, model TEXT NOT NULL, author TEXT, body TEXT NOT NULL DEFAULT '',
+      link TEXT NOT NULL, show TEXT NOT NULL, cam TEXT NOT NULL, pins TEXT NOT NULL DEFAULT '[]', strokes INTEGER NOT NULL DEFAULT 0, image TEXT,
+      status TEXT NOT NULL DEFAULT 'open', reply TEXT, replied TEXT);
+    CREATE INDEX comments_model ON comments (model, created);
+    INSERT INTO comments (id, created, model, body, link, show, cam) VALUES ('c_old', '2026-01-01T00:00:00Z', 'desk', 'An old note', '${HOST}/', 'existing', '1,2,3,4,5,6')`);
+  const old = plain(DB.db.prepare('SELECT * FROM comments').get());
+  DB.db.exec(migration('docs/3d-model-skill-table.sql'));
+  const now = plain(DB.db.prepare('SELECT * FROM comments').get());
+  for (const k of Object.keys(old)) assert.equal(now[k], old[k], `${k} is as it was`);
+  await assert.rejects(send(good, { env: env(DB) }), /NOT NULL/, 'its own columns can’t be left out');
+  const also = n => ({ model: n.page, show: 'proposed', cam: n.view });
+  assert.equal((await send(good, { env: env(DB), also })).status, 201);
+  assert.deepEqual((await listed(DB)).map(c => [c.body, c.view]), [[good.body, good.view], ['An old note', '1,2,3,4,5,6']]);
 });

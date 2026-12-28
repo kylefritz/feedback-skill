@@ -104,7 +104,7 @@ const comments = mountComments({
   hold(on) { controls.enabled = !on; },
 });
 
-function fit() { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); }
-addEventListener('resize', fit);
+function fit() { const w = canvas.clientWidth, h = canvas.clientHeight; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h, false); }
+new ResizeObserver(fit).observe(canvas); // the window changed, or the Comment panel opened beside it
 fit();
 renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); comments.tick(); });

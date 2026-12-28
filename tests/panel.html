@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>comments.js, tested</title>
+<!-- tests/test_panel.py opens this in a headless browser and reads what it posts to /results. -->
+<link rel="stylesheet" href="comments.css">
+<style>
+  body { margin: 0; }
+  nav { height: 40px; }
+  #model { position: fixed; left: 0; top: 40px; width: 600px; height: 400px; }
+</style>
+<nav><button id="menu">Views</button> <a id="link" href="#visited">A link</a></nav>
+<canvas id="model" width="600" height="400"></canvas>
+<script type="module">
+import { mountComments, domAdapter } from './comments.js';
+
+const $ = s => document.querySelector(s), all = s => [...document.querySelectorAll(s)];
+const model = $('#model');
+const is = (got, want, why = '') => { const [a, b] = [got, want].map(v => JSON.stringify(v)); if (a !== b) throw Error(`${why}: got ${a}, not ${b}`); };
+const until = async (ok, what) => { for (let i = 0; i < 100; i++) { if (ok()) return; await new Promise(r => setTimeout(r, 20)); } throw Error(`never: ${what}`); };
+const tests = [], test = (name, fn) => tests.push([name, fn]);
+
+// The server, as the panel sees it.
+let api, clicks;
+const post = window.fetch.bind(window);
+window.fetch = async (url, init) => {
+  if (String(url).includes('/me')) return Response.json({ email: api.email });
+  if (init?.method !== 'POST') return Response.json({ voice: api.voice, comments: api.notes });
+  if (api.down) throw TypeError('offline');
+  api.sent.push(JSON.parse(init.body));
+  return Response.json({ ok: true, id: 'c_1' }, { status: 201 });
+};
+const note = more => ({ id: 'c_1', created: '2026-01-02T00:00:00Z', author: 'Sam', body: 'Hello', view: '250', pins: [], status: 'open', has_image: false, audio: null, ...more });
+
+// A 3D page boiled down: a camera that slides sideways, and a model you can tap.
+let cam, seen;
+const viewer = {
+  page: 'desk', target: model,
+  pick: (x, y) => ({ x: x + cam, y, z: 0, id: 'desk', label: 'Desk' }),
+  project: p => (p.x - cam < 0 || p.x - cam > 600 ? null : [p.x - cam, p.y]),
+  frame: () => model, view: () => String(cam), goTo: v => { cam = Number(v); }, link: () => location.href,
+  hold: on => seen.held.push(on), onEvent: (name, data) => seen.events.push([name, data]),
+};
+// What a person does: press, let go, and the click that follows. False when the click's own effect was stopped.
+function tap(el, x, y, to = x) {
+  const at = clientX => ({ bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, clientX, clientY: y });
+  el.dispatchEvent(new PointerEvent('pointerdown', at(x)));
+  el.dispatchEvent(new PointerEvent('pointermove', at(to)));
+  el.dispatchEvent(new PointerEvent('pointerup', at(to)));
+  return el.dispatchEvent(new MouseEvent('click', at(to)));
+}
+const press = what => $(`.fb [data-${what}]`).click();
+const pen = () => { const ink = $('.fb-ink'); ink.setPointerCapture = () => {}; ink.hasPointerCapture = () => true; return ink; }; // made-up pointers can't be captured
+$('#menu').addEventListener('click', () => clicks.menu++);
+model.addEventListener('click', () => clicks.model++);
+
+test('open with no tool on, the page works as usual', () => {
+  const c = mountComments(viewer); c.open();
+  is([c.isOpen(), c.isMarking(), all('.fb [aria-pressed=true]').length], [true, false, 0], 'open, not marking');
+  $('#menu').click(); tap(model, 100, 100);
+  is(clicks, { menu: 1, model: 1 }, 'both clicks arrive');
+  is(all('.fb-pin').length, 0, 'pins');
+});
+
+test('Point on: a tap on the model is a pin, and the menus still work', () => {
+  const c = mountComments(viewer); c.open(); press('tool=point');
+  is([c.isOpen(), c.isMarking(), document.body.className], [true, true, 'fb-noting fb-marking'], 'marking');
+  tap(model, 100, 100);
+  is([clicks.model, all('.fb-pin').length, $('.fb-toast').textContent], [0, 1, '1: Desk'], 'the tap is a pin, not a click');
+  $('#menu').click();
+  is([clicks.menu, all('.fb-pin').length], [1, 1], 'the menu gets its click');
+});
+
+test('Point on: a drag still turns the model, and drops nothing', () => {
+  mountComments(viewer).open(); press('tool=point'); tap(model, 100, 100, 160);
+  is(all('.fb-pin').length, 0, 'pins');
+});
+
+test('pressing a tool again, or closing, gives the page back', () => {
+  const c = mountComments(viewer); c.open();
+  for (const t of ['point', 'pen']) {
+    press(`tool=${t}`); is(c.isMarking(), true, t);
+    press(`tool=${t}`); is([c.isMarking(), c.isOpen(), document.body.className], [false, true, 'fb-noting'], `${t} again`);
+  }
+  press('tool=point'); c.close();
+  is([c.isMarking(), c.isOpen(), document.body.className], [false, false, ''], 'closed');
+  tap(model, 100, 100); is(clicks.model, 1, 'the model gets its click');
+  c.open(); is(c.isMarking(), false, 'opens with both off');
+});
+
+test('pins stay on the model as the camera moves', () => {
+  const c = mountComments(viewer); c.open(); press('tool=point'); tap(model, 300, 100);
+  const dot = $('.fb-pin'), at = () => [dot.hidden, dot.style.left];
+  is(at(), [false, '300px'], 'where it was tapped');
+  cam = 120; c.tick(); is(at(), [false, '180px'], 'it moves with the model');
+  cam = 900; c.tick(); is(dot.hidden, true, 'out of sight');
+  cam = 0; c.tick(); is(at(), [false, '300px'], 'and back');
+});
+
+test('a plain page: with Point on a link is something to point at', () => {
+  $('#link').dataset.commentLabel = 'Top bar';
+  const c = mountComments({ page: 'landing', ...domAdapter() }), a = $('#link'), b = a.getBoundingClientRect();
+  c.open(); is(tap(a, b.left + 5, b.top + 5), true, 'off: the link works');
+  press('tool=point'); is(tap(a, b.left + 5, b.top + 5), false, 'on: it is not followed');
+  is([all('.fb-pin').length, $('.fb-toast').textContent], [1, '1: Top bar: A link'], 'and it has a pin');
+});
+
+test('the view is held while there is ink, and let go once', () => {
+  const c = mountComments(viewer); c.open(); press('tool=point'); tap(model, 100, 100);
+  is(seen.held, [], 'nothing to hold for');
+  press('tool=pen'); tap(pen(), 200, 200); press('tool=pen'); seen.held.length = 0;
+  press('tool=point'); is(seen.held, [true], 'said again while the drawing is there: the page may have moved on');
+  press('act=undo'); press('act=undo'); press('tool=point'); is(seen.held, [true, false], 'let go');
+});
+
+test('Go there puts the view back, but never moves it under a drawing', async () => {
+  api.notes = [note()];
+  mountComments(viewer).open(); await until(() => $('.fb-list [data-view]'), 'the note');
+  press('tool=pen'); tap(pen(), 200, 200); $('.fb-list [data-view]').click();
+  is([cam, $('.fb-toast').textContent.includes('drawing')], [0, true], 'refused, and it says why');
+  press('act=undo'); $('.fb-list [data-view]').click();
+  is(cam, 250, 'there');
+});
+
+test('Send: the note goes with its pins and view, and the tool stays on', async () => {
+  const c = mountComments(viewer); c.open(); press('tool=point'); tap(model, 100, 100);
+  $('.fb textarea').value = 'Make it walnut'; press('act=send');
+  await until(() => api.sent.length, 'sent');
+  const { body, pins, view, page, strokes, image } = api.sent[0];
+  is([body, pins, view, page, strokes], ['Make it walnut', [{ x: 100, y: 100, z: 0, id: 'desk', label: 'Desk' }], '0', 'desk', 0], 'the note');
+  is(image.startsWith('data:image/jpeg'), true, 'a picture');
+  await until(() => $('.fb textarea').value === '', 'cleared');
+  is([all('.fb-pin').length, c.isMarking()], [0, true], 'ready for the next one');
+  is(seen.events, [['open', {}], ['send', { pins: 1, strokes: 0, seconds: 0 }]], 'telemetry has counts, never words');
+});
+
+test('a note that does not send is still there to send again', async () => {
+  api.down = true;
+  mountComments(viewer).open(); press('tool=point'); tap(model, 100, 100);
+  $('.fb textarea').value = 'Make it walnut'; press('act=send');
+  await until(() => seen.events.at(-1)[0] === 'send-failed', 'it failed');
+  is([$('.fb textarea').value, all('.fb-pin').length, $('.fb-send').disabled], ['Make it walnut', 1, false], 'kept');
+});
+
+test('earlier notes: no addresses, plain words, and nobody’s markup', async () => {
+  api.notes = [note({ author: 'sam@example.com', status: 'wontfix', body: '<img src=x onerror=alert(1)>', reply: 'Not now' })];
+  mountComments(viewer).open(); await until(() => $('.fb-list li [data-view]'), 'the note');
+  const li = $('.fb-list li');
+  is([/^sam · /.test(li.querySelector('.fb-meta').textContent), li.querySelector('.fb-status').textContent, li.querySelectorAll('img').length], [true, 'leaving it', 0]);
+});
+
+test('signed in, it says who instead of asking', async () => {
+  api.email = 'sam@example.com';
+  mountComments({ ...viewer, me: './api/me' }).open(); await until(() => $('.fb-who'), 'the address');
+  is([$('.fb-who').textContent, $('.fb-author').hidden], ['sam@example.com', true]);
+});
+
+const files = () => performance.getEntriesByType('resource').map(e => e.name.split('/').pop()).filter(n => n.startsWith('voice'));
+test('without voice notes, none of their files are fetched', async () => {
+  mountComments(viewer).open(); await until(() => /\(0\)/.test($('.fb-list summary').textContent), 'the list');
+  is([files(), all('.fb .vn').length], [[], 0]);
+});
+
+test('with voice notes there is one recorder, and players only where people may listen', async () => {
+  api.voice = { max_seconds: 300, max_bytes: 1e7, playback: true };
+  api.notes = [note({ audio: { type: 'audio/mp4', seconds: 42 } })];
+  const c = mountComments(viewer); c.open(); await Promise.all([c.refresh(), c.refresh()]);
+  is([files().sort(), all('.fb-panel > .vn').length, all('.fb-list .vn-player').length], [['voice.css', 'voice.js'], 1, 1], 'may listen');
+  api.voice.playback = false; await c.refresh();
+  is([all('.fb-list .vn-player').length, $('.fb-list [data-voice]').textContent], [0, 'Voice note, 0:42'], 'may not');
+  delete api.voice.playback; await c.refresh();
+  is(all('.fb-list .vn-player').length, 1, 'a server from before the setting plays them');
+});
+
+test('on a phone the panel folds to its header', () => {
+  mountComments(viewer).open(); press('act=fold');
+  is([$('.fb-panel').classList.contains('fb-folded'), $('[data-act=fold]').getAttribute('aria-expanded')], [true, 'false'], 'folded');
+  press('act=fold'); is($('.fb-panel').classList.contains('fb-folded'), false, 'and back');
+});
+
+const results = {};
+addEventListener('error', e => { results['no page errors'] = e.message; });
+const quiet = console.error; console.error = () => {}; // the failed send logs its error, as it should
+for (const [name, fn] of tests) {
+  api = { notes: [], sent: [], voice: null, email: null, down: false }; clicks = { menu: 0, model: 0 }; cam = 0; seen = { held: [], events: [] };
+  try { await fn(); results[name] = 'ok'; } catch (e) { results[name] = e.message; }
+  if ($('.fb-panel:not([hidden])')) press('act=close');
+  $('.fb')?.remove(); document.body.className = '';
+}
+console.error = quiet;
+await post('/results', { method: 'POST', body: JSON.stringify(results) });
+</script>
+</html>

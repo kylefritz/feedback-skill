@@ -54,3 +54,13 @@ def test_config_has_placeholders_only():
     assert '"account_id": "<your-account-id>"' in src
     assert '"database_id": "<your-database-id>"' in src
     assert not re.search(r"\b[0-9a-f]{32}\b", src), "a real account id slipped in"
+
+
+def test_the_files_a_site_copies_need_nothing_else():
+    table = (ROOT / "docs" / "adopting.md").read_text().split("| Yours |")[0]
+    listed = {(ROOT / f).resolve() for f in re.findall(r"^\| `([^`]+)`", table, re.M)}
+    assert len(listed) >= 10 and all(f.exists() for f in listed), listed
+    for f in listed:
+        if f.suffix == ".js":
+            for needs in re.findall(r"""(?:from |import\(|URL\()['"](\.[^'"]+)['"]""", f.read_text()):
+                assert (f.parent / needs).resolve() in listed, f"{f.name} needs {needs}"
