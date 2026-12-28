@@ -74,11 +74,13 @@ Pictures go out `private, no-store` and posts from other sites are refused, on e
   ```
 
 - **Skip your own taps only while `isMarking()`**, and the same for whatever stops your keys or
-  camera. With no tool on, the page should work as if the panel weren't there.
+  camera. With no tool and no drawing on, the page should work as if the panel weren't there.
 - **Labels or buttons over a 3D canvas** take the tap before the model does. To let people pin what's
   under them: `body.fb-marking .your-label { pointer-events: none; }`.
-- **`hold(false)` comes once**, when the ink is gone, not at every tap. If the page has other reasons
-  to stop the camera (walking, a tour), letting go mustn't undo them:
+- **`hold(on)` stops the camera while there is a drawing**, which is on the screen and not on the
+  things: orbiting, and whatever moves by itself, like a tour. The panel keeps taps and menus away from
+  a drawing, and `isMarking()` your keys. `hold(false)` comes once, when the ink is gone. If the page
+  has other reasons to stop the camera, letting go mustn't undo them:
   `hold: on => { controls.enabled = !on && !walking; }`.
 - **Telemetry:** pass `onEvent(name, data)` and drop your own listeners on the Comment and Send
   buttons. `open`, `send` and `send-failed` come from the panel, `voice-…` from the recorder.
@@ -117,7 +119,8 @@ Copy the files, then do what applies. Each line is one thing to look for in the 
 
 1. **`isOpen()` becomes `isMarking()`** in the page's tap handler, and in whatever stops its keys or
    camera while people comment. The old panel cancelled every click outside itself while it was open,
-   so menus went dead; the new one takes only taps on the target, and only with Point on.
+   so menus went dead; the new one takes only taps on the target, and only with Point on, until
+   there is a drawing to protect.
 2. **Undo what worked around that:** CSS that hid menus or panels under `body.fb-noting`. Keep the
    rules that make room. Point and Pen now start off, so a test or a help text that taps right after
    opening has to press Point first.

@@ -35,7 +35,8 @@
 // While it is open <body> has class fb-noting, so the page can move its own right-hand
 // controls out of the sidebar's way; while a tool is on it has fb-marking too. With no tool on, the
 // page works as it always does; with Point on, only taps on the target are taken; the Pen covers
-// the page until it is turned off.
+// the page until it is turned off. A drawing is on the screen, not on the things: until it is sent or
+// undone the page's menus and links wait, so that nothing moves the view out from under it.
 //
 // Voice notes: where the server has a bucket for them, the panel can record, and only then does it
 // fetch voice.js and voice.css (keep them beside this file). The recorder keeps going while people
@@ -43,10 +44,11 @@
 // matched to the pin it means.
 //
 // It returns {open, close, isOpen, isMarking, tick, refresh}. Skip the page's own tap handling while
-// isMarking() (a tool is on), not while isOpen(). Call tick() every frame in a 3D render
+// isMarking() (a tool or a drawing is on), not while isOpen(). Call tick() every frame in a 3D render
 // loop so pins follow the camera; on a 2D page scrolling and resizing call it for you.
 // domAdapter() below is a ready adapter for an ordinary page (pins on elements).
 
+const DRAWN = 'Send or undo your drawing first: it would end up over the wrong spot.';
 const INK = '#ff5a36', TAP_SLOP_PX = 6, MAX_PICTURE_PX = 1600, MAX_IMAGE_CHARS = 1_400_000;
 
 let files; // voice.js and its styles, once for the page
@@ -64,7 +66,7 @@ export function mountComments(o) {
   // tool: 'point', 'pen' or null (neither: the page works as usual)
   let open = false, tool = null, pins = [], strokes = [], undo = [], live = null, press = null, held = false;
   let voice = null, recorder = null, players = []; // voice: voice.js, once it is here
-  const isMarking = () => open && tool !== null;
+  const isMarking = () => open && (tool !== null || strokes.length > 0);
   // the page's telemetry; if it throws, that must not cost anyone their note
   const tell = (name, data = {}) => { try { o.onEvent?.(name, data); } catch (e) { console.error(e); } };
 
@@ -148,6 +150,7 @@ export function mountComments(o) {
     held = hold;
     document.body.classList.toggle('fb-marking', isMarking());
     root.classList.toggle('fb-inking', open && tool === 'pen');
+    root.classList.toggle('fb-inked', open && tool !== 'point' && strokes.length > 0);
     const talking = recorder?.state() === 'recording';
     panel.classList.toggle('fb-recording', talking);
     $('.fb-hint').textContent = talking && tool !== 'pen' ? tool ? 'Tap things as you talk about them.' : 'To mark things as you talk, turn on Point at things.' : tool === 'pen'
@@ -224,11 +227,18 @@ export function mountComments(o) {
   });
   target.addEventListener('pointercancel', () => { press = null; });
   // While Point is on a tap marks a thing; it doesn't follow the link or press the button.
-  // Only on the target: on a 3D page that is the canvas, so the page's menus keep working.
-  document.addEventListener('click', e => { if (open && tool === 'point' && !inside(e) && target.contains(e.target)) { e.preventDefault(); e.stopPropagation(); } }, true);
+  // Only on the target: on a 3D page that is the canvas, so the page's menus keep working. Under a
+  // drawing they wait, for the keyboard too.
+  document.addEventListener('click', e => {
+    if (!open || inside(e)) return;
+    const mark = tool === 'point' && target.contains(e.target);
+    if (!mark && !strokes.length) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!mark) toast(DRAWN);
+  }, true);
 
   ink.addEventListener('pointerdown', e => {
-    if (tool !== 'pen') return;
+    if (tool !== 'pen') { toast(DRAWN); return; }
     const b = ink.getBoundingClientRect();
     if (Math.abs(b.height - box.height) > 0.5 || Math.abs(b.top - box.top) > 0.5) sizeInk(); // the bar moved since
     ink.setPointerCapture(e.pointerId);
@@ -346,7 +356,7 @@ ${c.reply ? `<div class="fb-reply">${esc(c.reply)}</div>` : ''}
         players.push(p); at.append(p.el);
       });
       ol.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => {
-        if (strokes.length) { toast('Send or undo your drawing first: it would end up over the wrong spot.'); return; }
+        if (strokes.length) { toast(DRAWN); return; }
         o.goTo(b.dataset.view); tick();
       }; });
     } catch (e) { console.error(e); summary.textContent = 'Earlier notes (couldn’t load)'; }
