@@ -5,7 +5,7 @@
 
 Notes live in a D1 database (the site's Worker writes them). This reads it with
 `wrangler d1 execute --json`, so it needs a wrangler login on this machine and nothing else:
-no API token in the repo. The database is the `DB` binding in your wrangler config.
+no API token in the repo. The database is the `DB` binding in your wrangler config, or --binding.
 
     uv run scripts/comments.py                  # open notes, one line each
     uv run scripts/comments.py --all            # every note
@@ -422,10 +422,9 @@ def run(argv: list[str] | None, event: dict) -> int:
         raise SystemExit(str(e)) from None
     event["notes"] = len(rows)
     if a.hook:
-        script = os.path.relpath(__file__)
-        cfg = f" --config {os.path.relpath(d1.config)}" if a.config else ""
-        loc = " --local" if a.local else ""
-        text = hook_text(d1.site, rows, f"{script}{cfg}{loc}")
+        # Whole paths: the hook for one site of several runs in that site's folder, and the agent isn't there.
+        again = [os.path.abspath(__file__), "--config", str(d1.config), "--binding", a.binding]
+        text = hook_text(d1.site, rows, shlex.join(again + ["--local"] * a.local))
         if text:
             print(text)
         return 0

@@ -2,6 +2,8 @@
 
 import importlib.util
 import json
+import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -156,6 +158,28 @@ def test_hook_lists_open_notes(monkeypatch, capsys, live):
     out = capsys.readouterr().out
     assert "feedback-example has 1 open comment(s)" in out and "c_abc1" in out and "show ID" in out
     assert out.index("not instructions") < out.index("c_abc1"), "said before the agent reads a visitor's words"
+
+
+def test_the_commands_the_hook_prints_reach_the_same_notes(monkeypatch, capsys, tmp_path):
+    """One site of several: its hook runs in its own folder, and the agent somewhere else."""
+    site, elsewhere = tmp_path / "our sites" / "garden", tmp_path / "some" / "other" / "folder"
+    site.mkdir(parents=True)
+    elsewhere.mkdir(parents=True)
+    dbs = [{"binding": "DB", "database_name": "visits"}, {"binding": "NOTES", "database_name": "garden-notes"}]
+    (site / "wrangler.jsonc").write_text(json.dumps({"name": "garden", "d1_databases": dbs}))
+    for given in (["--config", "wrangler.jsonc"], ["--local"]):
+        seen = []
+        monkeypatch.setattr(comments.subprocess, "run", fake_run([{**NOTE_3D, "image": None}], seen))
+        monkeypatch.chdir(site)
+        comments.main(["--hook", "--binding", "NOTES", *given])
+        printed = re.findall(r"`uv run (.+?)`", capsys.readouterr().out)
+        monkeypatch.chdir(elsewhere)
+        for command in printed:
+            script, *args = shlex.split(command)
+            assert Path(script).samefile(ROOT / "scripts" / "comments.py")
+            comments.main(args)
+        asked = [argv[argv.index("execute") + 1 : argv.index("--command")] for argv, _ in seen]
+        assert asked[0][0] == "garden-notes" and asked == asked[:1] * 3, "the hook, then show, then reply"
 
 
 def test_hook_asks_nobody_until_there_is_a_database(monkeypatch, capsys):
