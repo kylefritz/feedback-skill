@@ -163,6 +163,9 @@ Also different, in case something relies on it:
 - With Pen on, one finger draws, or a stylus. A pinch leaves nothing, and neither does a palm beside the
   stylus.
 - Pictures aren't cached any more, so opening one again fetches it again.
+- The words of a note being written are kept in the browser's `localStorage` until it is sent, under
+  `feedback-draft:<page>:<signed-in address>`, so a reload doesn't lose them. Only the words. Words typed
+  while a note is on its way stay in the box when it has gone.
 - In the list of notes, `voice` says whether recordings can be played (`playback`), and a recording
   has no `bytes`, which a fork's did.
 - `comments.py show ID` downloads a recording and writes down its words, where a fork had `audio ID`.

@@ -41,6 +41,10 @@
 // it covers the page, which is `inert` behind it and doesn't scroll, so that nothing moves out from under
 // it. With Point on, a tap still marks what is behind the drawing there.
 //
+// The words of a note being written stay in the browser (localStorage, per page and signed-in person) until
+// the note is sent, so a reload, a closed tab or a send that failed doesn't lose them. Only the words: pins and
+// drawing belong to the view they were made on, and a picture or a recording is never kept.
+//
 // Voice notes: where the server has a bucket for them, the panel can record, and only then does it
 // fetch voice.js and voice.css (keep them beside this file). The recorder keeps going while people
 // tap the page, and each pin remembers the second it was dropped, so "make this one walnut" can be
@@ -100,15 +104,27 @@ export function mountComments(o) {
     root.append(button);
   }
   try { author.value = localStorage.getItem(key) || ''; } catch {}
+  // The words of a note being written are kept in this browser until it is sent, so a reload or a closed tab
+  // doesn't lose them: for this page, and for whoever is signed in. Never the picture, the pins or a recording.
+  let draft = null; // where they are kept, once it is known whose they are
+  const keep = () => { if (draft) try { note.value.trim() ? localStorage.setItem(draft, note.value) : localStorage.removeItem(draft); } catch {} };
+  const draftOf = who => {
+    draft = `feedback-draft:${o.page}:${who}`;
+    try { if (!note.value) note.value = localStorage.getItem(draft) || ''; } catch {}
+    keep(); // what they typed before it was known who they are
+  };
+  note.addEventListener('input', keep);
   let signedIn = false;
-  if (o.me) {
+  if (!o.me) draftOf('');
+  else {
     fetch(o.me, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(d => {
+      draftOf(d?.email || '');
       if (!d?.email) return;
       signedIn = true; author.value = d.email; author.hidden = true;
       const who = document.createElement('span');
       who.className = 'fb-who'; who.textContent = d.email; who.title = 'Signed in';
       author.after(who);
-    }).catch(() => {});
+    }).catch(() => draftOf(''));
   }
 
   function toast(msg) {
@@ -348,7 +364,7 @@ export function mountComments(o) {
     // Send while recording means "that's it, send it": stop, then send.
     if (['recording', 'paused'].includes(recorder?.state())) await recorder.finish();
     send.disabled = false;
-    const body = note.value.trim(), clip = recorder?.clip();
+    const typed = note.value, body = typed.trim(), clip = recorder?.clip();
     if (!body && !pins.length && !strokes.length && !clip) { toast(recorder ? 'Write a note, record one, tap something, or draw first' : 'Write a note, tap something, or draw first'); return; }
     const name = author.value.trim();
     if (!signedIn) try { localStorage.setItem(key, name); } catch {}
@@ -366,8 +382,14 @@ export function mountComments(o) {
       tell('send', { pins: pins.length, strokes: strokes.length, seconds: clip?.seconds ?? 0 });
       // Keep the tool they were using. Resetting to Point turns their next circle into an orbit.
       if (clip) recorder.clear();
-      note.value = ''; clear(); sync(); toast('Sent. Thanks!'); refresh(true);
+      // The box stays open while a note is on its way. Take out only what went: words added since stay, and
+      // a note rewritten since stays whole, as there is no telling which of it was sent.
+      const now = note.value;
+      if (now === typed || now.trim() === body) note.value = '';
+      else if (now.startsWith(typed)) note.value = now.slice(typed.length).trimStart();
+      keep(); clear(); sync(); toast('Sent. Thanks!'); refresh(true);
     } catch (e) {
+      keep(); // words that got here without a key press (pasted by the browser, dictated) are kept too
       console.error(e); toast('That didn’t send. Try again in a moment.');
       tell('send-failed', { reason: e.message });
       if (clip) recorder.say('Not sent yet. Your recording is still here: press Send to try again.');
