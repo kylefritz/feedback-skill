@@ -422,5 +422,6 @@ export function domAdapter({ within = document.body } = {}) {
     view: () => `${Math.round(scrollX)},${Math.round(scrollY)}`,
     goTo(v) { const [x, y] = String(v).split(',').map(Number); scrollTo(x || 0, y || 0); },
     link: () => `${location.origin}${location.pathname}${location.search}#y=${Math.round(scrollY)}`,
+    hold() {}, // the panel keeps a plain page still by itself: this is for a page that adds to it
   };
 }

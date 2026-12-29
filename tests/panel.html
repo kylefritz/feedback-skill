@@ -116,6 +116,13 @@ test('a plain page: with Point on a link is something to point at', () => {
   is([all('.fb-pin').length, said()], [2, '2: Top bar: A link'], 'through a drawing too');
 });
 
+test('a plain page can add its own to what happens under a drawing', () => {
+  const page = domAdapter(), video = [];
+  mountComments({ page: 'notes', ...page, hold(on) { page.hold(on); video.push(on ? 'paused' : 'on'); } }).open();
+  press('tool=pen'); is([video, live()[2]], [['paused'], 'hidden'], 'Pen on');
+  press('tool=pen'); is([video, live()[2]], [['paused', 'on'], 'visible'], 'and off');
+});
+
 test('the view is held while there is ink, and let go once', () => {
   const c = mountComments(viewer); c.open(); press('tool=point'); tap(model, 100, 100);
   is(seen.held, [], 'nothing to hold for');
