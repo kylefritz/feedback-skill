@@ -160,6 +160,8 @@ Also different, in case something relies on it:
 - "Go there" waits until a drawing is sent or undone.
 - With Pen on, a tap beside the `target` doesn't leave a dot any more: the panel says how to get back to
   the page's own controls. A drag from there still draws. Without a `target`, a dot can go anywhere.
+- With Pen on, one finger draws, or a stylus. A pinch leaves nothing, and neither does a palm beside the
+  stylus.
 - Pictures aren't cached any more, so opening one again fetches it again.
 - In the list of notes, `voice` says whether recordings can be played (`playback`), and a recording
   has no `bytes`, which a fork's did.

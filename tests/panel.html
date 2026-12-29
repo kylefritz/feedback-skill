@@ -52,7 +52,15 @@ function tap(el, x, y, to = x) {
   return el.dispatchEvent(new MouseEvent('click', at(to)));
 }
 const press = what => $(`.fb [data-${what}]`).click();
-const pen = () => { const ink = $('.fb-ink'); ink.setPointerCapture = () => {}; ink.hasPointerCapture = () => true; return ink; }; // made-up pointers can't be captured
+// One of several fingers on the ink, by its number. The first one down is the primary; `clock` says when, in ms.
+let clock = 0;
+const finger = (what, id, x, y, more) => {
+  const e = new PointerEvent('pointer' + what, { pointerId: id, isPrimary: id === 1, pointerType: 'touch', clientX: x, clientY: y, ...more });
+  Object.defineProperty(e, 'timeStamp', { value: clock });
+  pen().dispatchEvent(e);
+};
+const lift = (...ids) => ids.forEach(id => finger('up', id, 0, 0));
+const pen = () => { const ink = $('.fb-ink'); ink.setPointerCapture = () => {}; return ink; }; // made-up pointers can't be captured
 const said = () => $('.fb-toast').textContent, WAITS = 'Send or undo your drawing first: it would end up over the wrong spot.';
 const heard = () => ($('.fb-toast').hidden ? '' : said()), canUndo = () => !$('[data-act=undo]').disabled;
 const inked = (x, y) => { // anywhere, or on this spot
@@ -193,6 +201,52 @@ test('Pen on: where the page is the picture, or does not say what is, a dot can 
     tap(pen(), x, y); is([inked(x, y), canUndo(), heard()], [true, true, ''], o.page);
     press('act=close'); $('.fb').remove();
   }
+});
+
+test('Pen on: a pinch leaves nothing, and needs no Undo', () => {
+  const [x, y] = onBar(), nothing = why => is([inked(), canUndo(), heard()], [false, false, ''], why);
+  mountComments(viewer).open(); press('tool=pen');
+  finger('down', 1, 150, 200); finger('down', 2, 200, 300); finger('move', 1, 100, 120); finger('move', 2, 250, 380); nothing('two fingers, moving apart');
+  lift(1); finger('down', 3, 100, 120); finger('move', 3, 150, 200); nothing('one lifts and lands again'); lift(2, 3);
+  finger('down', 1, 150, 200); clock += 100; finger('move', 1, 210, 200); finger('down', 2, 200, 300); nothing('the first was moving already'); lift(2, 1);
+  finger('down', 1, 150, 200); clock += 900; finger('move', 1, 165, 200); finger('down', 2, 200, 300); nothing('the second took its time, and the first rolled a little'); lift(1, 2);
+  finger('down', 1, x, y); finger('down', 2, 200, 300); lift(1, 2); nothing('the first was on the bar');
+  finger('down', 1, 150, 200); finger('cancel', 1, 150, 200); nothing('the browser took a touch for an accident');
+  finger('down', 1, 100, 200); finger('move', 1, 200, 200); lift(1); is([inked(150, 200), canUndo()], [true, true], 'and then one finger draws');
+});
+
+test('Pen on: a pinch takes back only what it began, never the drawing before it', () => {
+  mountComments(viewer).open(); press('tool=pen');
+  finger('down', 1, 100, 200); finger('move', 1, 200, 200); lift(1);
+  finger('down', 1, 150, 300); finger('down', 2, 200, 350); lift(1, 2);
+  is([inked(150, 200), inked(150, 300), canUndo()], [true, false, true], 'a pinch');
+  finger('down', 1, 150, 300); press('act=undo'); finger('down', 2, 200, 350); lift(1, 2);
+  is([inked(150, 200), inked(150, 300), canUndo()], [true, false, true], 'a pinch whose beginning Undo took already');
+  press('act=undo'); is([inked(), canUndo()], [false, false], 'one stroke, one Undo');
+});
+
+test('Pen on: a second finger during a stroke is ignored', () => {
+  mountComments(viewer).open(); press('tool=pen');
+  finger('down', 1, 60, 200); finger('move', 1, 100, 200); clock += 300;
+  finger('down', 2, 150, 350); finger('move', 1, 140, 200); finger('move', 2, 250, 350); lift(2); finger('move', 1, 220, 200); lift(1);
+  is([[80, 200], [120, 200], [180, 200]].map(p => inked(...p)), [true, true, true], 'one line, all the way');
+  is([[150, 350], [200, 350], [145, 275], [195, 275]].map(p => inked(...p)), [false, false, false, false], 'nothing of the other, and nothing between the two');
+  press('act=undo'); is([inked(), canUndo()], [false, false], 'one stroke, one Undo');
+  finger('down', 2, 60, 200); finger('move', 2, 160, 200); lift(2);
+  is(inked(110, 200), true, 'with a hand resting on the panel, the first finger on the picture draws');
+  finger('down', 2, 60, 250); finger('down', 4, 60, 300, { isPrimary: true }); finger('move', 4, 160, 300); lift(4);
+  is(inked(110, 300), true, 'a finger whose lift never came does not lock the Pen');
+});
+
+test('Pen on: a stylus draws, and the palm resting beside it does not', () => {
+  const stylus = (what, x, y) => finger(what, 9, x, y, { pointerType: 'pen', isPrimary: true });
+  mountComments(viewer).open(); press('tool=pen');
+  finger('down', 1, 300, 340); clock += 400; finger('move', 1, 300, 380); stylus('down', 100, 200); finger('move', 1, 312, 390); finger('down', 2, 330, 400); stylus('move', 200, 200); stylus('up', 200, 200);
+  finger('move', 1, 290, 370); stylus('down', 100, 250); finger('move', 1, 300, 380); stylus('move', 200, 250); stylus('up', 200, 250); lift(1, 2);
+  stylus('down', 100, 300); finger('down', 1, 300, 380); stylus('move', 200, 300); stylus('up', 200, 300); lift(1);
+  is([200, 250, 300].map(y => inked(150, y)), [true, true, true], 'the palm there first, still there, and just after');
+  is([[300, 360], [300, 380], [312, 390], [330, 400], [290, 370], [250, 290], [250, 340]].map(p => inked(...p)), Array(7).fill(false), 'nothing of the palm, however far it slid, and nothing on the way to it');
+  for (let i = 0; i < 3; i++) press('act=undo'); is([inked(), canUndo()], [false, false], 'three strokes, three Undos');
 });
 
 test('Go there puts the view back, but never moves it under a drawing', async () => {
