@@ -36,10 +36,10 @@
 // While it is open <body> has class fb-noting, so the page can move its own right-hand
 // controls out of the sidebar's way; while a tool is on it has fb-marking too. With no tool on, the
 // page works as it always does; with Point on, only taps on the target are taken; the Pen covers
-// the page until it is turned off, and says so when a tap lands beside the target. A drawing is on the
-// screen, not on the things: until it is sent or undone it covers the page, which is `inert` behind it
-// and doesn't scroll, so that nothing moves out from under it. With Point on, a tap still marks what is
-// behind the drawing there.
+// the page until it is turned off, and says so when a tap lands beside the target. One finger draws, or a
+// stylus; a pinch leaves nothing. A drawing is on the screen, not on the things: until it is sent or undone
+// it covers the page, which is `inert` behind it and doesn't scroll, so that nothing moves out from under
+// it. With Point on, a tap still marks what is behind the drawing there.
 //
 // Voice notes: where the server has a bucket for them, the panel can record, and only then does it
 // fetch voice.js and voice.css (keep them beside this file). The recorder keeps going while people
@@ -53,7 +53,7 @@
 
 const DRAWN = 'Send or undo your drawing first: it would end up over the wrong spot.';
 const PEN_ON = 'Pen is on. Press it again to use the page.';
-const INK = '#ff5a36', TAP_SLOP_PX = 6, MAX_PICTURE_PX = 1600, MAX_IMAGE_CHARS = 1_400_000;
+const INK = '#ff5a36', TAP_SLOP_PX = 6, PINCH_MS = 250, PINCH_PX = 24, MAX_PICTURE_PX = 1600, MAX_IMAGE_CHARS = 1_400_000;
 
 let files; // voice.js and its styles, once for the page
 function voiceFiles() {
@@ -68,7 +68,7 @@ function voiceFiles() {
 export function mountComments(o) {
   const api = o.api || './api/comments', key = o.storageKey || 'feedback-author';
   // tool: 'point', 'pen' or null (neither: the page works as usual)
-  let open = false, tool = null, pins = [], strokes = [], undo = [], live = null, press = null, poke = null, held = false;
+  let open = false, tool = null, pins = [], strokes = [], undo = [], live = null, press = null, hand = null, held = false;
   let voice = null, recorder = null, players = []; // voice: voice.js, once it is here
   const isMarking = () => open && (tool !== null || strokes.length > 0);
   // the page's telemetry; if it throws, that must not cost anyone their note
@@ -230,7 +230,7 @@ export function mountComments(o) {
     if (on && !open) tell('open');
     open = on; panel.hidden = !on; button.hidden = on; fold(false);
     document.body.classList.toggle('fb-noting', on);
-    tool = null; press = poke = null;
+    tool = null; press = hand = null;
     if (on) { sizeInk(); refresh(); } else { recorder?.finish(); quiet(); clear(); } // a recording is kept, like the text
     sync(); tick();
   }
@@ -260,24 +260,44 @@ export function mountComments(o) {
 
   // The Pen draws anywhere. But a tap beside the target is no dot: somebody wants the page's own controls,
   // so say how to get to them. It is a drawing once it moves.
-  function draw(x, y) { live = [[x, y]]; strokes.push(live); undo.push('stroke'); drawInk(); sync(); }
+  // One thing draws at a time, and `hand` is the press it began with: the first finger on the ink, or a stylus,
+  // whatever palm rests beside it. A second finger right away, or before the first has gone anywhere (a thumb
+  // rolls a little), is a pinch: what the first one began goes again.
+  const fingers = new Set(); // on the ink now
+  const begun = e => e.timeStamp - hand.timeStamp > PINCH_MS && live?.some(([x, y]) => Math.hypot(x - hand.x, y - hand.y) > PINCH_PX);
+  function draw() { live = [[hand.x, hand.y]]; strokes.push(live); undo.push('stroke'); drawInk(); sync(); }
+  function drop() { if (live === strokes.at(-1)) { strokes.pop(); undo.pop(); drawInk(); sync(); } hand = null; }
   ink.addEventListener('pointerdown', e => {
     if (tool !== 'pen') { if (!press) toast(DRAWN); return; }
+    const stylus = e.pointerType === 'pen';
+    if (e.pointerType === 'touch') { if (e.isPrimary) fingers.clear(); fingers.add(e.pointerId); }
+    if (hand?.pointerType === 'touch' && (stylus || fingers.size > 1) && !begun(e)) drop();
+    if (!stylus && (fingers.size > 1 || hand?.pointerType === 'pen')) return;
     const b = ink.getBoundingClientRect();
     if (Math.abs(b.height - box.height) > 0.5 || Math.abs(b.top - box.top) > 0.5) sizeInk(); // the bar moved since
     ink.setPointerCapture(e.pointerId);
-    poke = onTarget(e) ? null : { x: e.clientX, y: e.clientY };
-    if (!poke) draw(e.clientX, e.clientY);
+    hand = e; live = null;
+    if (onTarget(e)) draw();
   });
   ink.addEventListener('pointermove', e => {
-    if (!ink.hasPointerCapture(e.pointerId)) return;
-    if (poke && strayed(e, poke)) { draw(poke.x, poke.y); poke = null; }
+    if (e.pointerId !== hand?.pointerId) return;
+    if (!live && strayed(e, hand)) draw();
     if (live) { live.push([e.clientX, e.clientY]); drawInk(); }
   });
-  ink.addEventListener('pointerup', () => { if (poke) toast(strokes.length ? DRAWN : PEN_ON); live = poke = null; });
-  ink.addEventListener('pointercancel', () => { live = poke = null; });
+  ink.addEventListener('pointerup', e => {
+    fingers.delete(e.pointerId);
+    if (e.pointerId !== hand?.pointerId) return;
+    if (!live) toast(strokes.length ? DRAWN : PEN_ON);
+    hand = null;
+  });
+  ink.addEventListener('pointercancel', e => { // a browser takes a palm back this way
+    fingers.delete(e.pointerId);
+    if (e.pointerId !== hand?.pointerId) return;
+    if (!begun(e)) drop();
+    hand = null;
+  });
 
-  root.querySelectorAll('[data-tool]').forEach(b => { b.onclick = () => { tool = tool === b.dataset.tool ? null : b.dataset.tool; press = poke = null; sync(); }; });
+  root.querySelectorAll('[data-tool]').forEach(b => { b.onclick = () => { tool = tool === b.dataset.tool ? null : b.dataset.tool; press = hand = null; sync(); }; });
   $('[data-act=undo]').onclick = () => {
     const last = undo.pop();
     if (last === 'pin') pins.pop().dot.remove();
