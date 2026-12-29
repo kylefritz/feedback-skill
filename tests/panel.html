@@ -30,6 +30,7 @@ window.fetch = async (url, init) => {
   if (init?.method !== 'POST') return Response.json({ voice: api.voice, comments: api.notes });
   if (api.wait) await api.wait; // a slow connection: the note is on its way
   if (api.down) throw TypeError('offline');
+  api.headers = init.headers;
   api.sent.push(JSON.parse(init.body));
   return Response.json({ ok: true, id: 'c_1' }, { status: 201 });
 };
@@ -93,6 +94,12 @@ test('Point on: a tap on the model is a pin, and the menus still work', () => {
   is([clicks.model, all('.fb-pin').length, said()], [0, 1, '1: Desk'], 'the tap is a pin, not a click');
   $('#menu').click();
   is([clicks.menu, all('.fb-pin').length], [1, 1], 'the menu gets its click');
+});
+
+test('a note carries the headers the site asks for, beside its own', async () => {
+  mountComments({ ...viewer, headers: { 'x-app': '1' } }).open(); $('.fb textarea').value = 'Hello'; press('act=send');
+  await until(() => api.sent.length, 'sent');
+  is(api.headers, { 'x-app': '1', 'content-type': 'application/json' }, 'headers');
 });
 
 test('Point on: a drag still turns the model, and drops nothing', () => {
