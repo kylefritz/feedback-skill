@@ -41,6 +41,23 @@ function linkOK(link, request, env) {
   } catch { return false; }
 }
 
+// A JSON body as text, or null once it is over `max` bytes. Read piece by piece: a body sent in pieces has
+// no Content-Length to check first, and would otherwise be read whole.
+async function bodyText(request, max) {
+  if (Number(request.headers.get('content-length') || 0) > max) return null;
+  if (!request.body) return '';
+  const reader = request.body.getReader(), parts = [];
+  for (let size = 0; ;) {
+    const { done, value } = await reader.read();
+    if (done) return new Blob(parts).text();
+    if ((size += value.byteLength) > max) return reader.cancel().then(() => null); // the rest is never read
+    parts.push(value);
+  }
+}
+
+// The picture as the panel sends it: a JPEG (base64 of FF D8 FF begins /9j/) and nothing but base64 after it.
+const JPEG = /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/;
+
 async function create(request, env, { pages, author, max, also }) {
   if (fromElsewhere(request)) return json({ error: 'send it from this site' }, 403);
   let c, audio = null;
@@ -49,8 +66,9 @@ async function create(request, env, { pages, author, max, also }) {
     if (up.error) return json({ error: up.error }, up.status);
     ({ note: c, audio } = up);
   } else {
-    if (Number(request.headers.get('content-length') || 0) > max.image + 200_000) return json({ error: 'too big' }, 413);
-    try { c = await request.json(); } catch { return json({ error: 'not JSON' }, 400); }
+    const sent = await bodyText(request, max.image + 200_000);
+    if (sent === null) return json({ error: 'too big' }, 413);
+    try { c = JSON.parse(sent); } catch { return json({ error: 'not JSON' }, 400); }
   }
   if (!c || typeof c !== 'object') return json({ error: 'not JSON' }, 400);
   // honeypot: people never see this field. Not checked for someone signed in: they aren't a bot, and a
@@ -62,11 +80,11 @@ async function create(request, env, { pages, author, max, also }) {
     n: i + 1, x: num(p?.x), y: num(p?.y), z: num(p?.z), id: text(p?.id, 200) || null, label: text(p?.label, 200) || null,
     ...(audio && p?.t >= 0 && p.t <= MAX_SECONDS && { t: num(p.t) }) })); // dropped this many seconds into the recording
   const strokes = Math.max(0, Math.min(500, Number(c.strokes) | 0));
-  const image = typeof c.image === 'string' && c.image.startsWith('data:image/jpeg;base64,') && c.image.length <= max.image ? c.image : null;
+  const image = typeof c.image === 'string' && c.image.length <= max.image && JPEG.test(c.image) ? c.image : null;
   if (!body && !pins.length && !strokes && !audio) return json({ error: 'write a note, record one, tap something, or draw' }, 400);
   const view = text(c.view, max.view);
   if (!view) return json({ error: 'no view' }, 400);
-  const viewport = /^\d{2,5}x\d{2,5}$/.test(c.viewport) ? c.viewport : null;
+  const viewport = typeof c.viewport === 'string' && /^\d{2,5}x\d{2,5}$/.test(c.viewport) ? c.viewport : null;
   const link = text(c.link, max.view + 500); // most links carry the view
   if (!linkOK(link, request, env)) return json({ error: 'bad link' }, 400);
   const id = 'c_' + Date.now().toString(36) + crypto.getRandomValues(new Uint32Array(1))[0].toString(36).slice(0, 4);
@@ -109,9 +127,10 @@ async function list(page, env, { pages, play }) {
 // can't tell a public page from one behind a gate it doesn't know about.
 async function picture(id, env) {
   const row = await env.DB.prepare('SELECT image FROM comments WHERE id = ?').bind(id).first();
-  if (!row?.image) return new Response('not found', { status: 404 });
-  const bytes = Uint8Array.from(atob(row.image.split(',')[1]), ch => ch.charCodeAt(0));
-  return new Response(bytes, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, no-store' } });
+  let bytes;
+  try { bytes = Uint8Array.from(atob(row?.image?.split(',')[1] || ''), ch => ch.charCodeAt(0)); } catch { /* a row from before pictures were checked */ }
+  if (!bytes?.length) return new Response('not found', { status: 404 });
+  return new Response(bytes, { headers: { 'content-type': 'image/jpeg', 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' } });
 }
 
 export async function handleComments(request, env, { pages, author = null, limits, also }) {

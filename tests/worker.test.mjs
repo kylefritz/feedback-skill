@@ -247,3 +247,37 @@ test('3d-model-skill’s table: its columns stay, get written too, and its notes
   assert.equal((await send(good, { env: env(DB), also })).status, 201);
   assert.deepEqual((await listed(DB)).map(c => [c.body, c.view]), [[good.body, good.view], ['An old note', '1,2,3,4,5,6']]);
 });
+
+// ---- what a sender controls, and must not be taken on trust
+
+test('a note sent in pieces, with no length, is refused once it is too big, and not read to the end', async () => {
+  let pulled = 0;
+  const body = new ReadableStream({ pull(c) { if (pulled++ < 100) c.enqueue(new TextEncoder().encode('x'.repeat(100_000))); else c.close(); } }, { highWaterMark: 0 });
+  const r = new Request(`${HOST}/api/comments`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, duplex: 'half' });
+  assert.equal(r.headers.get('content-length'), null);
+  assert.equal((await handleComments(r, env(), { pages: PAGES })).status, 413);
+  assert.ok(pulled < 30, `read ${pulled} pieces of 100`); // the cap is 1.7 MB, 17 pieces
+  // one that fits is stored as before
+  const db = fakeDB(), text = JSON.stringify(good);
+  const whole = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(text)); c.close(); } });
+  assert.equal((await handleComments(new Request(`${HOST}/api/comments`, { method: 'POST', body: whole, duplex: 'half' }), env(db), { pages: PAGES })).status, 201);
+  assert.equal(db.calls[0].args[10], good.image);
+});
+
+test('a picture is a JPEG in base64 or it is not kept, and it is served as a picture and nothing else', async () => {
+  for (const image of ['data:image/jpeg;base64,<script>alert(1)</script>', 'data:image/jpeg;base64,AAAA', 'data:image/jpeg;base64,/9j/not base64!', 'data:image/jpeg;base64,']) {
+    const db = fakeDB();
+    assert.equal((await send({ ...good, image }, { env: env(db) })).status, 201, image);
+    assert.equal(db.calls[0].args[10], null, image);
+  }
+  const r = await mounted('/api/comments/c_1.jpg', { env: env(fakeDB([{ image: 'data:image/jpeg;base64,/9j/' }])) });
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+  // a row from before this check can hold anything: it is "not found", not a failed request
+  assert.equal((await mounted('/api/comments/c_1.jpg', { env: env(fakeDB([{ image: 'data:image/jpeg;base64,<b>' }])) })).status, 404);
+});
+
+test('a viewport that is not text is not kept: the database would refuse the whole note', async () => {
+  const db = fakeDB();
+  assert.equal((await send({ ...good, viewport: ['390x844'] }, { env: env(db) })).status, 201);
+  assert.equal(db.calls[0].args[7], null);
+});
