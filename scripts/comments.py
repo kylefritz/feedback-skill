@@ -45,6 +45,7 @@ import time
 import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 FIELDS = (
     "id, created, page, author, body, link, view, viewport, pins, strokes, status, reply, replied"
@@ -181,6 +182,18 @@ class D1:
         return self.run(command, timeout)["results"]
 
 
+LOCAL = "  (local: it points at this machine, not the site. Don't open it; use the site's own address with the view)"
+
+
+def is_local(link: str) -> bool:
+    """Does a note's link point at whoever reads it? The server allows that for `wrangler dev`, so on a live
+    site anyone who can send a note can store one."""
+    try:
+        return (urlsplit(link).hostname or "") in ("localhost", "127.0.0.1")
+    except ValueError:
+        return False
+
+
 def where_pin(p: dict) -> str:
     if p.get("z") is None:
         return f"page ({p['x']}, {p['y']}) px"
@@ -297,7 +310,7 @@ def show(d1: D1, cid: str, out: Path) -> None:
     if trouble:
         print(f"  not transcribed: {trouble}")
         print(f'  transcribe that file another way, then `transcript {cid} "the words"` keeps them')
-    print(f"  link: {c['link']}")
+    print(f"  link: {c['link']}{LOCAL if d1.where == '--remote' and is_local(c['link']) else ''}")
     print(f"  view: {c['view']}  viewport: {c['viewport'] or '?'}")
     for p in pins:
         when = f"  dropped at {clock(p['t'])}" if p.get("t") is not None else ""

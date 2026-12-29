@@ -131,6 +131,21 @@ def test_show_saves_the_picture(tmp_path, monkeypatch, capsys):
     assert "page (120, 340) px" in out and "viewport: 390x844" in out and "look at it" in out
 
 
+def test_show_marks_a_link_to_this_machine_on_a_live_note(tmp_path, monkeypatch, capsys):
+    """The server lets a note's link point at localhost, for `wrangler dev`. Read from the live site, such a
+    link would open whatever answers on the reader's own machine."""
+    for link in ("http://localhost:8123/api/x", "http://127.0.0.1:9000/", "http://LOCALHOST/#cam=1"):
+        monkeypatch.setattr(comments.subprocess, "run", fake_run([{**NOTE_2D, "link": link, "image": None}]))
+        comments.show(comments.D1(CONFIG), "c_abc2", tmp_path)
+        assert f"  link: {link}  (local: " in capsys.readouterr().out, link
+        comments.show(comments.D1(CONFIG, "--local"), "c_abc2", tmp_path)  # in dev it is the page itself
+        assert f"  link: {link}\n" in capsys.readouterr().out, link
+    for link in ("https://notes.example.com/#cam=1", "https://localhost.example.com/", "not a link"):
+        monkeypatch.setattr(comments.subprocess, "run", fake_run([{**NOTE_2D, "link": link, "image": None}]))
+        comments.show(comments.D1(CONFIG), "c_abc2", tmp_path)
+        assert f"  link: {link}\n" in capsys.readouterr().out, link
+
+
 def test_reply_quotes_the_text(monkeypatch):
     seen = []
     monkeypatch.setattr(comments.subprocess, "run", fake_run([{"id": "c_abc1"}], seen))
