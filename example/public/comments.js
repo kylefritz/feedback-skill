@@ -260,9 +260,9 @@ export function mountComments(o) {
 
   // The Pen draws anywhere. But a tap beside the target is no dot: somebody wants the page's own controls,
   // so say how to get to them. It is a drawing once it moves.
-  // One thing draws at a time, and `hand` is the press it began with: the first finger on the ink, or a stylus,
-  // whatever palm rests beside it. A second finger right away, or before the first has gone anywhere (a thumb
-  // rolls a little), is a pinch: what the first one began goes again.
+  // One thing draws at a time, and `hand` is the press it began with: the first finger on the ink, or a stylus.
+  // What that finger began goes again when a stylus lands (it was the palm), and when a second finger does right
+  // away, or before the first has gone anywhere (a thumb rolls a little): a pinch.
   const fingers = new Set(); // on the ink now
   const begun = e => e.timeStamp - hand.timeStamp > PINCH_MS && live?.some(([x, y]) => Math.hypot(x - hand.x, y - hand.y) > PINCH_PX);
   function draw() { live = [[hand.x, hand.y]]; strokes.push(live); undo.push('stroke'); drawInk(); sync(); }
@@ -271,7 +271,7 @@ export function mountComments(o) {
     if (tool !== 'pen') { if (!press) toast(DRAWN); return; }
     const stylus = e.pointerType === 'pen';
     if (e.pointerType === 'touch') { if (e.isPrimary) fingers.clear(); fingers.add(e.pointerId); }
-    if (hand?.pointerType === 'touch' && (stylus || fingers.size > 1) && !begun(e)) drop();
+    if (hand?.pointerType === 'touch' && (stylus || (fingers.size > 1 && !begun(e)))) drop();
     if (!stylus && (fingers.size > 1 || hand?.pointerType === 'pen')) return;
     const b = ink.getBoundingClientRect();
     if (Math.abs(b.height - box.height) > 0.5 || Math.abs(b.top - box.top) > 0.5) sizeInk(); // the bar moved since

@@ -241,11 +241,11 @@ test('Pen on: a second finger during a stroke is ignored', () => {
 test('Pen on: a stylus draws, and the palm resting beside it does not', () => {
   const stylus = (what, x, y) => finger(what, 9, x, y, { pointerType: 'pen', isPrimary: true });
   mountComments(viewer).open(); press('tool=pen');
-  finger('down', 1, 300, 380); clock += 100; stylus('down', 100, 200); finger('move', 1, 312, 390); finger('down', 2, 330, 400); stylus('move', 200, 200); stylus('up', 200, 200);
+  finger('down', 1, 300, 340); clock += 400; finger('move', 1, 300, 380); stylus('down', 100, 200); finger('move', 1, 312, 390); finger('down', 2, 330, 400); stylus('move', 200, 200); stylus('up', 200, 200);
   finger('move', 1, 290, 370); stylus('down', 100, 250); finger('move', 1, 300, 380); stylus('move', 200, 250); stylus('up', 200, 250); lift(1, 2);
   stylus('down', 100, 300); finger('down', 1, 300, 380); stylus('move', 200, 300); stylus('up', 200, 300); lift(1);
   is([200, 250, 300].map(y => inked(150, y)), [true, true, true], 'the palm there first, still there, and just after');
-  is([[300, 380], [312, 390], [330, 400], [290, 370], [250, 290], [250, 340]].map(p => inked(...p)), Array(6).fill(false), 'nothing of the palm, and nothing on the way to it');
+  is([[300, 360], [300, 380], [312, 390], [330, 400], [290, 370], [250, 290], [250, 340]].map(p => inked(...p)), Array(7).fill(false), 'nothing of the palm, however far it slid, and nothing on the way to it');
   for (let i = 0; i < 3; i++) press('act=undo'); is([inked(), canUndo()], [false, false], 'three strokes, three Undos');
 });
 
