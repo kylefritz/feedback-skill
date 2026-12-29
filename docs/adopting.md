@@ -44,7 +44,8 @@ if (res) return res; // null: not a comments address, so carry on (and answer 40
   note says, `/api/me` answers it (give the page `me: './api/me'`), and it may play recordings.
 - **Public site:** leave `author` out. Notes keep the typed name, and only the site's owner can play
   a recording, unless `VOICE_PUBLIC` is `"1"`.
-- **The database has another binding:** `handleComments(request, { ...env, DB: env.COMMENTS }, …)`.
+- **The database has another binding:** `handleComments(request, { ...env, DB: env.COMMENTS }, …)`,
+  and `--binding COMMENTS` whenever you run `comments.py`, in the session hook too.
 - **A sign-in that may only listen** (a script's, say): call it with an `author` for a `GET` or `HEAD`
   whose path ends in `/audio`, and for nothing else. Someone who listens on the page needs one for
   `GET /api/comments` too, or the panel shows them no player.
