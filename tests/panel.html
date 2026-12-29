@@ -10,7 +10,8 @@
   nav { height: 40px; }
   #model { position: fixed; left: 0; top: 40px; width: 600px; height: 400px; }
 </style>
-<nav><button id="menu">Views</button> <a id="link" href="#visited">A link</a></nav>
+<nav><button id="menu">Views</button> <a id="link" href="#visited">A link</a> <select id="views"><option>Arrival</option></select> <input id="lens" type="range"></nav>
+<p id="drawer" inert>A drawer the page has closed</p>
 <canvas id="model" width="600" height="400"></canvas>
 <script type="module">
 import { mountComments, domAdapter } from './comments.js';
@@ -52,6 +53,13 @@ function tap(el, x, y, to = x) {
 }
 const press = what => $(`.fb [data-${what}]`).click();
 const pen = () => { const ink = $('.fb-ink'); ink.setPointerCapture = () => {}; ink.hasPointerCapture = () => true; return ink; }; // made-up pointers can't be captured
+const said = () => $('.fb-toast').textContent, WAITS = 'Send or undo your drawing first: it would end up over the wrong spot.';
+// What a press on a thing hits, and whether the thing can have the keyboard: a drop-down or a slider changes from either, with no click.
+const hit = el => { const b = el.getBoundingClientRect(); return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); };
+const takesKeys = el => { document.activeElement.blur(); el.focus(); return document.activeElement === el; };
+// What people can do with the page: press things, give them the keyboard, scroll.
+const live = () => { const own = ['#menu', '#views', '#lens', '#model'].map($); return [own.map(el => hit(el).id || hit(el).className).join(' '), own.filter(takesKeys).map(el => el.id).join(' '), getComputedStyle(document.documentElement).overflowY]; };
+const LIVE = ['menu views lens model', 'menu views lens', 'visible'], COVERED = ['fb-ink fb-ink fb-ink fb-ink', '', 'hidden'];
 $('#menu').addEventListener('click', () => clicks.menu++);
 model.addEventListener('click', () => clicks.model++);
 
@@ -67,7 +75,7 @@ test('Point on: a tap on the model is a pin, and the menus still work', () => {
   const c = mountComments(viewer); c.open(); press('tool=point');
   is([c.isOpen(), c.isMarking(), document.body.className], [true, true, 'fb-noting fb-marking'], 'marking');
   tap(model, 100, 100);
-  is([clicks.model, all('.fb-pin').length, $('.fb-toast').textContent], [0, 1, '1: Desk'], 'the tap is a pin, not a click');
+  is([clicks.model, all('.fb-pin').length, said()], [0, 1, '1: Desk'], 'the tap is a pin, not a click');
   $('#menu').click();
   is([clicks.menu, all('.fb-pin').length], [1, 1], 'the menu gets its click');
 });
@@ -103,7 +111,9 @@ test('a plain page: with Point on a link is something to point at', () => {
   const c = mountComments({ page: 'landing', ...domAdapter() }), a = $('#link'), b = a.getBoundingClientRect();
   c.open(); is(tap(a, b.left + 5, b.top + 5), true, 'off: the link works');
   press('tool=point'); is(tap(a, b.left + 5, b.top + 5), false, 'on: it is not followed');
-  is([all('.fb-pin').length, $('.fb-toast').textContent], [1, '1: Top bar: A link'], 'and it has a pin');
+  is([all('.fb-pin').length, said()], [1, '1: Top bar: A link'], 'and it has a pin');
+  press('tool=pen'); tap(pen(), 200, 200); press('tool=point'); tap(pen(), b.left + 5, b.top + 5);
+  is([all('.fb-pin').length, said()], [2, '2: Top bar: A link'], 'through a drawing too');
 });
 
 test('the view is held while there is ink, and let go once', () => {
@@ -114,24 +124,41 @@ test('the view is held while there is ink, and let go once', () => {
   press('act=undo'); press('act=undo'); press('tool=point'); is(seen.held, [true, false], 'let go');
 });
 
-test('nothing on the page moves the view under a drawing', () => {
-  const c = mountComments(viewer); c.open(); press('tool=pen'); tap(pen(), 200, 200); press('tool=pen');
-  const at = (x, y) => document.elementFromPoint(x, y), m = $('#menu').getBoundingClientRect(), said = () => $('.fb-toast').textContent.includes('drawing');
-  is([c.isMarking(), document.body.className], [true, 'fb-noting fb-marking'], 'the page leaves its keys and taps alone');
-  is([at(300, 200).className, at(m.left + 5, m.top + 5).className], ['fb-ink', 'fb-ink'], 'pen down, the ink still covers the model and the menu');
-  tap(pen(), 300, 200); is([said(), all('.fb-pin').length], [true, 0], 'a tap there says why');
-  $('#menu').click(); is(clicks.menu, 0, 'nor with the keyboard');
-  press('tool=point'); tap(model, 100, 100); $('#menu').click();
-  is([at(300, 200).id, all('.fb-pin').length, clicks.menu, said()], ['model', 1, 0, true], 'Point on: things can be pinned, and the menu still waits');
-  press('act=undo'); press('act=undo'); press('tool=point'); $('#menu').click(); tap(model, 100, 100);
-  is([clicks, c.isMarking(), at(300, 200).id], [{ menu: 1, model: 1 }, false, 'model'], 'undone: the page is back');
+test('under a drawing the page takes no press and no key and does not scroll, with any tool or none', async () => {
+  const c = mountComments(viewer), draw = () => { press('tool=pen'); tap(pen(), 200, 200); };
+  c.open(); is(live(), LIVE, 'no drawing');
+  press('tool=point'); is(live(), LIVE, 'Point on, no drawing');
+  draw(); is(live(), COVERED, 'Pen on');
+  is([hit($('.fb-send')) === $('.fb-send'), takesKeys($('.fb textarea'))], [true, true], 'the panel still works');
+  press('tool=point'); is(live(), COVERED, 'Point on');
+  press('tool=point'); is([live(), c.isMarking(), document.body.className], [COVERED, true, 'fb-noting fb-marking'], 'neither, and the page leaves its own keys alone');
+  press('act=undo'); is([live(), c.isMarking()], [LIVE, false], 'undone');
+  draw(); press('tool=pen'); press('act=send'); await until(() => api.sent.length && !c.isMarking(), 'sent'); is(live(), LIVE, 'sent');
+  draw(); c.close(); is(live(), LIVE, 'closed');
+  is($('#drawer').inert, true, 'what the page had put out of reach stays there');
+});
+
+test('a page that closes the panel when told to hold still gets itself back', () => {
+  const c = mountComments({ ...viewer, hold: on => { seen.held.push(on); if (on) c.close(); } });
+  c.open(); press('tool=pen');
+  is([live(), seen.held, c.isOpen(), document.body.className], [LIVE, [true, false], false, ''], 'told to let go, and nothing left inert');
+});
+
+test('over a drawing a tap marks the model with Point on, and otherwise says why nothing happens', () => {
+  mountComments(viewer).open(); press('tool=pen'); tap(pen(), 200, 200); press('tool=pen');
+  const pins = () => all('.fb-pin').length, m = $('#menu').getBoundingClientRect();
+  tap(pen(), 100, 100); is([pins(), said()], [0, WAITS], 'no tool on');
+  press('tool=point'); tap(pen(), 100, 100); is([pins(), said()], [1, '1: Desk'], 'Point on: the model');
+  tap(pen(), m.left + 5, m.top + 5); is([pins(), said()], [1, WAITS], 'Point on: a menu');
+  tap(pen(), 100, 100, 160); is(pins(), 1, 'a drag is not a tap');
+  is(live(), COVERED, 'and looking behind the drawing leaves it there');
 });
 
 test('Go there puts the view back, but never moves it under a drawing', async () => {
   api.notes = [note()];
   mountComments(viewer).open(); await until(() => $('.fb-list [data-view]'), 'the note');
   press('tool=pen'); tap(pen(), 200, 200); $('.fb-list [data-view]').click();
-  is([cam, $('.fb-toast').textContent.includes('drawing')], [0, true], 'refused, and it says why');
+  is([cam, said() === WAITS], [0, true], 'refused, and it says why');
   press('act=undo'); $('.fb-list [data-view]').click();
   is(cam, 250, 'there');
 });

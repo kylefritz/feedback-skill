@@ -78,9 +78,11 @@ Pictures go out `private, no-store` and posts from other sites are refused, on e
 - **Labels or buttons over a 3D canvas** take the tap before the model does. To let people pin what's
   under them: `body.fb-marking .your-label { pointer-events: none; }`.
 - **`hold(on)` stops the camera while there is a drawing**, which is on the screen and not on the
-  things: orbiting, and whatever moves by itself, like a tour. The panel keeps taps and menus away from
-  a drawing, and `isMarking()` your keys. `hold(false)` comes once, when the ink is gone. If the page
-  has other reasons to stop the camera, letting go mustn't undo them:
+  things: orbiting, and whatever moves by itself, like a tour. The rest is the panel's job: the drawing
+  covers the page, which is `inert` behind it and doesn't scroll, so menus, links, fields and sliders
+  wait until it is sent or undone. Only keys you listen for on the window or the document are still
+  yours to stop, with `isMarking()`. `hold(false)` comes once, when the ink is gone. If the page has
+  other reasons to stop the camera, letting go mustn't undo them:
   `hold: on => { controls.enabled = !on && !walking; }`.
 - **Telemetry:** pass `onEvent(name, data)` and drop your own listeners on the Comment and Send
   buttons. `open`, `send` and `send-failed` come from the panel, `voice-…` from the recorder.
@@ -140,7 +142,8 @@ otherwise edit the copied scripts). New since the older copies: `voice.js`, `voi
 
 Also different, in case something relies on it:
 
-- `comments.css` no longer imports `voice.css`; `comments.js` adds it. Take the two together.
+- `comments.css` no longer imports `voice.css`; `comments.js` adds it. It also stops the page scrolling
+  under a drawing, which `domAdapter()` did in a `hold` it no longer has. Take the two together.
 - Earlier notes show `sam`, not `sam@example.com`, and `leaving it` for `wontfix`.
 - "Go there" waits until a drawing is sent or undone.
 - Pictures aren't cached any more, so opening one again fetches it again.

@@ -174,7 +174,9 @@ says what to change on a site that has an older copy.
     own info card too). It docks now: right sidebar on desktop, foldable bottom sheet on a phone.
     With Point or Pen on, the page should treat a tap as a mark only: check `isMarking()` before
     its own click handling. With both off (how the panel opens) the page works as usual, unless there
-    is a drawing: that is on the screen, so the page's menus wait until it is sent or undone.
+    is a drawing: that is on the screen, so the whole page waits until it is sent or undone (covered,
+    `inert`, not scrolling). Stopping clicks isn't enough: a drop-down or a slider changes from a press
+    or a key, and a wheel scrolls the page away.
 12. **Size the ink canvas from its own box, not `innerWidth`/`innerHeight`.** On a phone the
     fixed canvas and the window differ while the address bar shows or hides, and strokes
     landed below the finger. comments.js measures `getBoundingClientRect()` (again on

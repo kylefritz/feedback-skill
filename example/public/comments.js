@@ -19,8 +19,8 @@
 //     view(),                  // -> string: camera or scroll, stored and handed back to goTo
 //     goTo(view),              // put the page back where a note was written
 //     link(),                  // -> deep link to this view
-//     hold(on),                // stop the camera or scrolling: true while there is ink on screen,
-//                              //   false once when it is gone
+//     hold(on),                // stop the camera: true while there is ink on screen, false once when it
+//                              //   is gone (the panel itself stops taps, fields and scrolling)
 //     button,                  // optional: your own Comment button (else one is added)
 //     onEvent(name, data),     // optional, telemetry: open, send, send-failed and voice.js's own
 //                              //   (voice-record, voice-play, ...). Counts, lengths and sizes, never
@@ -36,7 +36,8 @@
 // controls out of the sidebar's way; while a tool is on it has fb-marking too. With no tool on, the
 // page works as it always does; with Point on, only taps on the target are taken; the Pen covers
 // the page until it is turned off. A drawing is on the screen, not on the things: until it is sent or
-// undone the page's menus and links wait, so that nothing moves the view out from under it.
+// undone it covers the page, which is `inert` behind it and doesn't scroll, so that nothing moves out
+// from under it. With Point on, a tap still marks what is behind the drawing there.
 //
 // Voice notes: where the server has a bucket for them, the panel can record, and only then does it
 // fetch voice.js and voice.css (keep them beside this file). The recorder keeps going while people
@@ -142,15 +143,31 @@ export function mountComments(o) {
     paint(g);
   }
 
+  // Behind a drawing the page is inert: a drop-down or a slider needs no click, only a press or a key.
+  // What the page has made inert itself is left as it is.
+  let frozen = [];
+  function freeze(on) {
+    if (on) frozen.push(...[...document.body.children].filter(el => !el.inert && !el.contains(root)));
+    for (const el of frozen) el.inert = on;
+    if (!on) frozen = [];
+  }
+  // The page as it would be without the drawing over it, for as long as it takes to look.
+  function behind(look) {
+    ink.style.pointerEvents = 'none'; freeze(false);
+    try { return look(); } finally { ink.style.pointerEvents = ''; freeze(held); }
+  }
+
   // The view holds still while there is ink on it: the ink is on the screen, not on the things. The
   // page hears "let go" once, not at every tap: it may be standing still for a reason of its own.
   function sync() {
-    const hold = open && (tool === 'pen' || strokes.length > 0);
-    if (hold || held) o.hold?.(hold);
-    held = hold;
+    const was = held;
+    held = open && (tool === 'pen' || strokes.length > 0);
+    freeze(false);
+    if (held || was) o.hold?.(held); // the page may close the panel here
+    freeze(held);
     document.body.classList.toggle('fb-marking', isMarking());
     root.classList.toggle('fb-inking', open && tool === 'pen');
-    root.classList.toggle('fb-inked', open && tool !== 'point' && strokes.length > 0);
+    root.classList.toggle('fb-inked', open && strokes.length > 0);
     const talking = recorder?.state() === 'recording';
     panel.classList.toggle('fb-recording', talking);
     $('.fb-hint').textContent = talking && tool !== 'pen' ? tool ? 'Tap things as you talk about them.' : 'To mark things as you talk, turn on Point at things.' : tool === 'pen'
@@ -173,7 +190,7 @@ export function mountComments(o) {
   }
 
   function addPin(x, y) {
-    const hit = o.pick(x, y);
+    const hit = behind(() => o.pick(x, y));
     if (!hit) return;
     const el = document.createElement('div');
     el.className = 'fb-pin'; el.textContent = pins.length + 1; layer.append(el);
@@ -215,30 +232,29 @@ export function mountComments(o) {
     sync(); tick();
   }
 
-  // Taps (not drags: a drag still orbits or scrolls) on the target become pins.
+  // Taps (not drags: a drag still orbits or scrolls) on the target become pins. Over a drawing the ink
+  // gets them, and what counts is what is behind it there.
   const inside = e => root.contains(e.target) || button.contains(e.target);
   const target = o.target || document;
-  target.addEventListener('pointerdown', e => { press = open && tool === 'point' && e.isPrimary && !inside(e) ? { x: e.clientX, y: e.clientY } : null; });
-  target.addEventListener('pointerup', e => {
-    if (!press) return;
-    const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y) > TAP_SLOP_PX;
-    press = null;
-    if (!moved) addPin(e.clientX, e.clientY);
-  });
-  target.addEventListener('pointercancel', () => { press = null; });
+  const meant = e => (e.target === ink ? behind(() => target.contains(document.elementFromPoint(e.clientX, e.clientY))) : !inside(e));
+  for (const el of [target, ink]) {
+    el.addEventListener('pointerdown', e => { press = open && tool === 'point' && e.isPrimary && meant(e) ? { x: e.clientX, y: e.clientY } : null; });
+    el.addEventListener('pointerup', e => {
+      if (!press) return;
+      const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y) > TAP_SLOP_PX;
+      press = null;
+      if (!moved) addPin(e.clientX, e.clientY);
+    });
+    el.addEventListener('pointercancel', () => { press = null; });
+  }
   // While Point is on a tap marks a thing; it doesn't follow the link or press the button.
-  // Only on the target: on a 3D page that is the canvas, so the page's menus keep working. Under a
-  // drawing they wait, for the keyboard too.
+  // Only on the target: on a 3D page that is the canvas, so the page's menus keep working.
   document.addEventListener('click', e => {
-    if (!open || inside(e)) return;
-    const mark = tool === 'point' && target.contains(e.target);
-    if (!mark && !strokes.length) return;
-    e.preventDefault(); e.stopPropagation();
-    if (!mark) toast(DRAWN);
+    if (open && tool === 'point' && !inside(e) && target.contains(e.target)) { e.preventDefault(); e.stopPropagation(); }
   }, true);
 
   ink.addEventListener('pointerdown', e => {
-    if (tool !== 'pen') { toast(DRAWN); return; }
+    if (tool !== 'pen') { if (!press) toast(DRAWN); return; }
     const b = ink.getBoundingClientRect();
     if (Math.abs(b.height - box.height) > 0.5 || Math.abs(b.top - box.top) > 0.5) sizeInk(); // the bar moved since
     ink.setPointerCapture(e.pointerId);
@@ -405,6 +421,5 @@ export function domAdapter({ within = document.body } = {}) {
     view: () => `${Math.round(scrollX)},${Math.round(scrollY)}`,
     goTo(v) { const [x, y] = String(v).split(',').map(Number); scrollTo(x || 0, y || 0); },
     link: () => `${location.origin}${location.pathname}${location.search}#y=${Math.round(scrollY)}`,
-    hold(on) { document.documentElement.style.overflow = on ? 'hidden' : ''; },
   };
 }
