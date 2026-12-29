@@ -154,7 +154,7 @@ otherwise edit the copied scripts). New since the older copies: `voice.js`, `voi
 Also different, in case something relies on it:
 
 - `comments.css` no longer imports `voice.css`; `comments.js` adds it. It also stops the page scrolling
-  under a drawing, which `domAdapter()` did in a `hold` it no longer has. Take the two together.
+  under a drawing, which `domAdapter()` used to do in its `hold`. Take the two together.
 - Earlier notes show `sam`, not `sam@example.com`, and `leaving it` for `wontfix`.
 - "Go there" waits until a drawing is sent or undone.
 - Pictures aren't cached any more, so opening one again fetches it again.

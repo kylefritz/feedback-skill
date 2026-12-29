@@ -71,8 +71,9 @@ Don't reply "done" before the change is live: the person will go look.
 ## The comment UI never blocks the main UI
 
 The page is what people are commenting on, so the Comment panel must never cover it. It
-docks at the side: a **right-hand sidebar** on a wide screen (340px, `--fb-dock-w`) and a
-**foldable bottom sheet** on a phone (at most 40% of the height, folding to its header).
+docks at the side: a **right-hand sidebar** on a wide screen (`--fb-dock-w`: 340px, and more
+beside a phone's notch) and a **foldable bottom sheet** on a phone (at most 40% of the height,
+folding to its header).
 Never a centred modal or a box over the middle of the content, and nothing that stops
 the page being used while the panel is open: people orbit, scroll and tap the page to pin
 things with the panel still open. `comments.css` does this out of the box; keep it that

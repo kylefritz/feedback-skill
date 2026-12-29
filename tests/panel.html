@@ -116,6 +116,13 @@ test('a plain page: with Point on a link is something to point at', () => {
   is([all('.fb-pin').length, said()], [2, '2: Top bar: A link'], 'through a drawing too');
 });
 
+test('a plain page can add its own to what happens under a drawing', () => {
+  const page = domAdapter(), video = [];
+  mountComments({ page: 'notes', ...page, hold(on) { page.hold(on); video.push(on ? 'paused' : 'on'); } }).open();
+  press('tool=pen'); is([video, live()[2]], [['paused'], 'hidden'], 'Pen on');
+  press('tool=pen'); is([video, live()[2]], [['paused', 'on'], 'visible'], 'and off');
+});
+
 test('the view is held while there is ink, and let go once', () => {
   const c = mountComments(viewer); c.open(); press('tool=point'); tap(model, 100, 100);
   is(seen.held, [], 'nothing to hold for');
@@ -217,6 +224,23 @@ test('on a phone the panel folds to its header', () => {
   mountComments(viewer).open(); press('act=fold');
   is([$('.fb-panel').classList.contains('fb-folded'), $('[data-act=fold]').getAttribute('aria-expanded')], [true, 'false'], 'folded');
   press('act=fold'); is($('.fb-panel').classList.contains('fb-folded'), false, 'and back');
+});
+
+test('on a phone held sideways nothing is under the strip beside the notch, and without one nothing moves', async () => {
+  const css = await (await post('comments.css')).text();
+  // How far what's on show is from the left and right of a phone this wide, and how far a page moves over for the panel.
+  // (A phone's scrollbar lies on top; a desktop's would take room.)
+  const clear = (width, what, notch) => {
+    const phone = document.body.appendChild(document.createElement('iframe')); phone.style.cssText = `border: 0; width: ${width}px; height: 344px`;
+    const page = phone.contentDocument; page.write(`<!doctype html><style>${css.replace(/env\(safe-area-inset-(left|right)\)/g, `${notch}px`)} .fb-panel { scrollbar-width: none; }</style><body class="fb-noting">${$('.fb').outerHTML}`);
+    const at = [...page.querySelectorAll(what)].filter(el => el.getClientRects().length).map(el => el.getBoundingClientRect());
+    const got = [Math.min(...at.map(b => b.left)), width - Math.max(...at.map(b => b.right)), page.defaultView.getComputedStyle(page.body).paddingRight]; phone.remove(); return got;
+  };
+  const c = mountComments(viewer), things = '.fb-panel :is(button, textarea)';
+  is([0, 59].map(notch => clear(852, '.fb-button', notch)[1]), [16, 59], 'the Comment button');
+  c.open();
+  is([0, 59].map(notch => clear(852, things, notch)), [[527, 14, '340px'], [482, 59, '385px']], 'the sidebar: as much room for what is in it, and the page moves over by all of it');
+  is([0, 59].map(notch => clear(693, things, notch).slice(0, 2)), [[14, 14], [59, 59]], 'the sheet, both ends');
 });
 
 const results = {};
