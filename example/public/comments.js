@@ -30,8 +30,9 @@
 //                              //   instead of a name box, and the server stamps the author
 //   })
 //
-// The panel never blocks the page: it docks as a right-hand sidebar (var(--fb-dock-w), 340px)
-// on a wide screen and as a foldable bottom sheet, at most 40% of the height, on a phone.
+// The panel never blocks the page: it docks as a right-hand sidebar (var(--fb-dock-w): 340px, and
+// more beside a phone's notch) on a wide screen and as a foldable bottom sheet, at most 40% of the
+// height, on a phone.
 // While it is open <body> has class fb-noting, so the page can move its own right-hand
 // controls out of the sidebar's way; while a tool is on it has fb-marking too. With no tool on, the
 // page works as it always does; with Point on, only taps on the target are taken; the Pen covers

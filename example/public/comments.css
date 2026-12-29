@@ -23,7 +23,7 @@ html:has(.fb-inking, .fb-inked) { overflow: hidden; }
 .fb-toast { z-index: 2147483003; }
 
 .fb-button {
-  position: fixed; right: 16px; bottom: max(16px, env(safe-area-inset-bottom));
+  position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
   min-height: 44px; padding: 0 16px; border-radius: 22px;
   background: var(--fb-accent) !important; color: #fff !important; font-weight: 600 !important; box-shadow: var(--fb-shadow);
 }
@@ -31,12 +31,13 @@ html:has(.fb-inking, .fb-inked) { overflow: hidden; }
 
 /* The panel never blocks the page. It docks: a right-hand sidebar on a wide screen, a foldable
    bottom sheet (at most 40% of the height) on a phone. Never a box in the middle of the content.
-   While it is open, <body> has .fb-noting; move your own right-hand controls by --fb-dock-w. */
-:root { --fb-dock-w: 340px; }
+   While it is open, <body> has .fb-noting; move your own right-hand controls by --fb-dock-w: 340px, and
+   more on a phone held sideways, which keeps a strip clear beside its notch. */
+:root { --fb-dock-w: calc(326px + max(14px, env(safe-area-inset-right))); }
 .fb-panel {
   position: fixed; top: 0; right: 0; bottom: 0; width: var(--fb-dock-w); max-width: 100%; overflow: auto; box-sizing: border-box;
   display: flex; flex-direction: column; gap: 8px;
-  padding: max(10px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom));
+  padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) 14px;
   background: var(--fb-surface); border-left: 1px solid var(--fb-line); box-shadow: -6px 0 24px rgb(0 0 0 / .16);
 }
 .fb-panel[hidden] { display: none; }
@@ -49,7 +50,7 @@ html:has(.fb-inking, .fb-inked) { overflow: hidden; }
 @media (min-width: 701px) { body.fb-noting { padding-right: var(--fb-dock-w); } }
 @media (max-width: 700px) {
   .fb-panel {
-    top: auto; left: 0; width: auto; max-height: 40vh; max-height: 40dvh;
+    top: auto; left: 0; width: auto; max-height: 40vh; max-height: 40dvh; padding-left: max(14px, env(safe-area-inset-left));
     border-left: 0; border-top: 1px solid var(--fb-line); border-radius: 14px 14px 0 0; box-shadow: 0 -6px 24px rgb(0 0 0 / .16);
   }
   .fb .fb-head [data-act=fold] { display: inline-block; }
