@@ -167,10 +167,11 @@ test('over a drawing a tap marks the model with Point on, and otherwise says why
   is(live(), COVERED, 'and looking behind the drawing leaves it there');
 });
 
-test('Pen on: a tap beside the picture draws nothing and says what helps; a drag there draws, and so does a dot on the picture', () => {
+test('Pen on: a tap beside the picture draws nothing and says what helps, and a drag from there draws', () => {
   const [x, y] = onBar(); mountComments(viewer).open(); press('tool=pen');
   tap(pen(), x, y, x + 5); is([inked(), canUndo(), heard()], [false, false, 'Pen is on. Press it again to use the page.'], 'a tap on the bar, as still as a finger is');
   is(seen.held, [true], 'the page hears of no drawing');
+  is(hit($('.fb-toast')).className, 'fb-ink', 'a stroke can start under the message');
   tap(pen(), 200, 200); is([inked(200, 200), canUndo()], [true, true], 'a dot on the picture');
   tap(pen(), x, y); is(heard(), WAITS, 'the bar again: with a drawing there, turning Pen off would not help');
   press('act=undo'); is([inked(), canUndo()], [false, false], 'and that drew nothing either');

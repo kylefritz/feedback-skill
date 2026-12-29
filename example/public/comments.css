@@ -21,6 +21,7 @@ html:has(.fb-inking, .fb-inked) { overflow: hidden; }
 .fb-pins { position: fixed; inset: 0; pointer-events: none; z-index: 2147483001; }
 .fb-panel, .fb-button { z-index: 2147483002; }
 .fb-toast { z-index: 2147483003; }
+.fb.fb-inking .fb-toast, .fb.fb-inked .fb-toast { pointer-events: none; } /* a stroke can start under it */
 
 .fb-button {
   position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
