@@ -59,6 +59,17 @@ Pictures go out `private, no-store` and posts from other sites are refused, on e
   at the bottom, at most 40% of the height. An ordinary page moves over by itself. A full-window
   canvas doesn't: see `body.fb-noting` in `example/public/index.html`, and measure the canvas with a
   `ResizeObserver` (the window doesn't resize when the panel opens).
+- **On a phone, a canvas that gets the room above the sheet** (instead of lying under it) changes size
+  when the sheet does, and a drawing slides off what it marks. Give the sheet one height, and take its
+  fold button away while there is a drawing:
+
+  ```css
+  @media (max-width: 700px) {
+    .fb .fb-panel:not(.fb-folded) { height: 40dvh; }
+    .fb:is(.fb-inking, .fb-inked) [data-act=fold] { display: none; }
+  }
+  ```
+
 - **A menu or card of your own at the right, or along the bottom of a phone,** would open under the
   panel. Close the menu when Comment is pressed, and then:
 
