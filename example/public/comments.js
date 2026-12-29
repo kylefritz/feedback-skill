@@ -28,6 +28,8 @@
 //     me,                      // optional: URL answering {email} when the site has sign-in
 //                              //   (e.g. Cloudflare Access); the panel shows who is signed in
 //                              //   instead of a name box, and the server stamps the author
+//     headers,                 // optional: headers to send with each note, for a site whose API refuses a
+//                              //   POST without its own one ({ 'x-app': '1' })
 //   })
 //
 // The panel never blocks the page: it docks as a right-hand sidebar (var(--fb-dock-w): 340px, and
@@ -376,8 +378,8 @@ export function mountComments(o) {
     };
     send.disabled = true;
     try {
-      const r = await fetch(api, clip ? { method: 'POST', body: voice.voiceForm(payload, clip) }
-        : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+      const r = await fetch(api, clip ? { method: 'POST', headers: { ...o.headers }, body: voice.voiceForm(payload, clip) }
+        : { method: 'POST', headers: { ...o.headers, 'content-type': 'application/json' }, body: JSON.stringify(payload) });
       if (!r.ok) throw Error((await r.json().catch(() => ({}))).error || r.status);
       tell('send', { pins: pins.length, strokes: strokes.length, seconds: clip?.seconds ?? 0 });
       // Keep the tool they were using. Resetting to Point turns their next circle into an orbit.
