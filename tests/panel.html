@@ -383,6 +383,24 @@ test('on a phone held sideways nothing is under the strip beside the notch, and 
   is([0, 59].map(notch => clear(693, things, notch).slice(0, 2)), [[14, 14], [59, 59]], 'the sheet, both ends');
 });
 
+test('where a phone keeps a strip clear at the bottom, Send stops above it, and without one nothing moves', async () => {
+  const css = await (await post('comments.css')).text();
+  // How far Send's row is from the bottom of a phone this size, with more in the panel than fits (so the row is
+  // stuck there, not just last), and whether the strip under it is the panel's own color all the way across.
+  const clear = (width, height, strip) => {
+    const phone = document.body.appendChild(document.createElement('iframe')); phone.style.cssText = `border: 0; width: ${width}px; height: ${height}px`;
+    const page = phone.contentDocument; page.write(`<!doctype html><style>${css.replace(/env\(safe-area-inset-bottom\)/g, `${strip}px`)} .fb-panel { scrollbar-width: none; }</style><body class="fb-noting">${$('.fb').outerHTML}`);
+    const panel = page.querySelector('.fb-panel'), row = page.querySelector('.fb-row:has(.fb-send)'), low = Math.max(...[...row.children].filter(el => el.getClientRects().length).map(el => el.getBoundingClientRect().bottom));
+    const got = [Math.round(height - low), panel.scrollHeight > panel.clientHeight, page.defaultView.getComputedStyle(row).boxShadow.includes(`${strip}px`)]; phone.remove(); return got;
+  };
+  mountComments(viewer).open();
+  for (const [what, width, height, strip] of [['the sheet', 390, 320, 34], ['the sidebar, on a phone held sideways', 852, 200, 21]]) {
+    const [none, more] = clear(width, height, 0), [gap, over, filled] = clear(width, height, strip);
+    // without a strip the row is where it always was, which would be inside one; with one it is 8px clear of it
+    is([more, over, none < strip, gap >= strip + 7, filled], [true, true, true, true, true], `${what}: ${none}px from the bottom without a strip, ${gap}px with one of ${strip}px`);
+  }
+});
+
 const results = {};
 addEventListener('error', e => { results['no page errors'] = e.message; });
 const quiet = console.error; console.error = () => {}; // the failed send logs its error, as it should

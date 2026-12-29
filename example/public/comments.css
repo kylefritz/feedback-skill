@@ -51,7 +51,8 @@ html:has(.fb-inking, .fb-inked) { overflow: hidden; }
 @media (min-width: 701px) { body.fb-noting { padding-right: var(--fb-dock-w); } }
 @media (max-width: 700px) {
   .fb-panel {
-    top: auto; left: 0; width: auto; max-height: 40vh; max-height: 40dvh; padding-left: max(14px, env(safe-area-inset-left));
+    top: auto; left: 0; width: auto; max-height: 40vh; max-height: 40dvh;
+    padding-top: 10px; padding-left: max(14px, env(safe-area-inset-left));   /* a sheet at the bottom is nowhere near the notch */
     border-left: 0; border-top: 1px solid var(--fb-line); border-radius: 14px 14px 0 0; box-shadow: 0 -6px 24px rgb(0 0 0 / .16);
   }
   .fb .fb-head [data-act=fold] { display: inline-block; }
@@ -68,8 +69,13 @@ html:has(.fb-inking, .fb-inked) { overflow: hidden; }
 .fb-heard { font-size: 12px; color: var(--fb-muted); }
 .fb-row { display: flex; gap: 8px; align-items: center; }
 /* Send stays in view however much is above it (a phone's sheet, or a phone on its side): its row
-   sticks to the bottom of the panel */
-.fb-panel > .fb-row:has(.fb-send) { position: sticky; bottom: calc(-1 * max(12px, env(safe-area-inset-bottom))); z-index: 1; margin-bottom: -8px; padding: 6px 0 8px; background: var(--fb-surface); }
+   sticks to the bottom of the panel. Where the screen has a strip to keep clear at the bottom (an iPhone's
+   home bar: 34px upright, 21px on its side, when Safari's own bar is away) the row stops above the strip,
+   and its shadow fills the strip so what scrolls by doesn't show under it. */
+.fb-panel > .fb-row:has(.fb-send) {
+  position: sticky; bottom: calc(env(safe-area-inset-bottom) - max(12px, env(safe-area-inset-bottom))); z-index: 1; margin-bottom: -8px; padding: 6px 0 8px;
+  background: var(--fb-surface); box-shadow: 0 env(safe-area-inset-bottom) 0 var(--fb-surface);
+}
 .fb-hint { margin: 0; font-size: 13px; color: var(--fb-muted); }
 .fb-tools { display: flex; flex: 1; background: var(--fb-mist); border-radius: 10px; padding: 3px; gap: 3px; }
 .fb-tools button { flex: 1; min-height: 38px; border-radius: 8px; font-size: 14px; }
