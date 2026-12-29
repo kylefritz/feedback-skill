@@ -88,7 +88,7 @@ Pictures go out `private, no-store` and posts from other sites are refused, on e
 - **Skip your own taps only while `isMarking()`**, and the same for whatever stops your keys or
   camera. With no tool and no drawing on, the page should work as if the panel weren't there.
 - **Labels or buttons over a 3D canvas** take the tap before the model does. To let people pin what's
-  under them: `body.fb-marking .your-label { pointer-events: none; }`.
+  under them, or put a dot there with the Pen: `body.fb-marking .your-label { pointer-events: none; }`.
 - **`hold(on)` stops the camera while there is a drawing**, which is on the screen and not on the
   things: orbiting, and whatever moves by itself, like a tour. The rest is the panel's job: the drawing
   covers the page, which is `inert` behind it and doesn't scroll, so menus, links, fields and sliders
@@ -158,6 +158,8 @@ Also different, in case something relies on it:
   under a drawing, which `domAdapter()` used to do in its `hold`. Take the two together.
 - Earlier notes show `sam`, not `sam@example.com`, and `leaving it` for `wontfix`.
 - "Go there" waits until a drawing is sent or undone.
+- With Pen on, a tap beside the `target` doesn't leave a dot any more: the panel says how to get back to
+  the page's own controls. A drag from there still draws. Without a `target`, a dot can go anywhere.
 - Pictures aren't cached any more, so opening one again fetches it again.
 - In the list of notes, `voice` says whether recordings can be played (`playback`), and a recording
   has no `bytes`, which a fork's did.

@@ -2,6 +2,7 @@
 
     uv run --with pytest pytest -q tests/test_panel.py
 
+Every case runs twice, in a desktop's window and in one the size of a phone's.
 It needs Chrome or Chromium, and runs it without a window: $CHROME, one on PATH (GitHub's runners have
 it), Playwright's, or the Mac app. Where there is none these are skipped, except in CI.
 """
@@ -31,8 +32,8 @@ def browser() -> str | None:
     return next((p for p in [os.environ.get("CHROME"), *on_path, *shells, mac] if p and Path(p).exists()), None)
 
 
-@pytest.fixture(scope="module")
-def results(tmp_path_factory):
+@pytest.fixture(scope="module", params=["desktop", "phone"])
+def results(request, tmp_path_factory):
     exe = browser()
     if not exe:
         (pytest.fail if os.environ.get("CI") else pytest.skip)("no Chrome or Chromium here")
@@ -43,6 +44,14 @@ def results(tmp_path_factory):
             name = path.split("?")[0].lstrip("/")
             return str(PAGE if name == PAGE.name else ROOT / "example/public" / name)
 
+        def do_GET(self):
+            if self.path != "/phone":  # Chrome's own window can't be made this narrow everywhere, a frame can
+                return super().do_GET()
+            self.send_response(200)
+            self.send_header("content-type", "text/html")
+            self.end_headers()
+            self.wfile.write(f'<iframe src="{PAGE.name}" style="border: 0; width: 390px; height: 760px">'.encode())
+
         def do_POST(self):
             got.put(json.loads(self.rfile.read(int(self.headers["content-length"]))))
             self.send_response(204)
@@ -51,15 +60,18 @@ def results(tmp_path_factory):
         def log_message(self, *a):
             pass
 
+    start = "phone" if request.param == "phone" else PAGE.name
     site = ThreadingHTTPServer(("127.0.0.1", 0), Site)
     threading.Thread(target=site.serve_forever, daemon=True).start()
     chrome = subprocess.Popen(
         [exe, "--headless", "--no-sandbox", "--disable-gpu", "--no-first-run", "--window-size=1200,800",
-         f"--user-data-dir={tmp_path_factory.mktemp('chrome')}", f"http://127.0.0.1:{site.server_port}/{PAGE.name}"],
+         f"--user-data-dir={tmp_path_factory.mktemp('chrome')}", f"http://127.0.0.1:{site.server_port}/{start}"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )  # fmt: skip
     try:
-        yield got.get(timeout=60)
+        page = got.get(timeout=60)
+        assert (page["width"] <= 700) == (request.param == "phone"), "the panel is a sheet on a phone, a sidebar elsewhere"
+        yield page["results"]
     finally:
         chrome.terminate()
         chrome.wait(timeout=10)

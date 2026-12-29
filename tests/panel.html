@@ -54,6 +54,12 @@ function tap(el, x, y, to = x) {
 const press = what => $(`.fb [data-${what}]`).click();
 const pen = () => { const ink = $('.fb-ink'); ink.setPointerCapture = () => {}; ink.hasPointerCapture = () => true; return ink; }; // made-up pointers can't be captured
 const said = () => $('.fb-toast').textContent, WAITS = 'Send or undo your drawing first: it would end up over the wrong spot.';
+const heard = () => ($('.fb-toast').hidden ? '' : said()), canUndo = () => !$('[data-act=undo]').disabled;
+const inked = (x, y) => { // anywhere, or on this spot
+  const c = $('.fb-ink'), r = c.width / c.clientWidth;
+  return c.getContext('2d').getImageData(...(y === undefined ? [0, 0, c.width, c.height] : [x * r, y * r, 1, 1])).data.some(v => v);
+};
+const onBar = () => { const b = $('#menu').getBoundingClientRect(); return [b.left + 5, b.top + 5]; };
 // What a press on a thing hits, and whether the thing can have the keyboard: a drop-down or a slider changes from either, with no click.
 const hit = el => { const b = el.getBoundingClientRect(); return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); };
 const takesKeys = el => { document.activeElement.blur(); el.focus(); return document.activeElement === el; };
@@ -161,6 +167,33 @@ test('over a drawing a tap marks the model with Point on, and otherwise says why
   is(live(), COVERED, 'and looking behind the drawing leaves it there');
 });
 
+test('Pen on: a tap beside the picture draws nothing and says what helps; a drag there draws, and so does a dot on the picture', () => {
+  const [x, y] = onBar(); mountComments(viewer).open(); press('tool=pen');
+  tap(pen(), x, y, x + 5); is([inked(), canUndo(), heard()], [false, false, 'Pen is on. Press it again to use the page.'], 'a tap on the bar, as still as a finger is');
+  is(seen.held, [true], 'the page hears of no drawing');
+  tap(pen(), 200, 200); is([inked(200, 200), canUndo()], [true, true], 'a dot on the picture');
+  tap(pen(), x, y); is(heard(), WAITS, 'the bar again: with a drawing there, turning Pen off would not help');
+  press('act=undo'); is([inked(), canUndo()], [false, false], 'and that drew nothing either');
+  tap(pen(), x, y, x + 60); is([inked(x, y), inked(x + 60, y), canUndo()], [true, true, true], 'a drag along the bar');
+});
+
+test('Pen on: a press on the bar is forgotten when Pen is turned off or the panel closed under it', () => {
+  const [x, y] = onBar(), at = (type, x) => pen().dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: x, clientY: y }));
+  const c = mountComments(viewer);
+  for (const off of ['tool=pen', 'act=close']) {
+    c.open(); press('tool=pen'); at('pointerdown', x); press(off); at('pointermove', x + 60); at('pointerup', x + 60);
+    c.open(); is([inked(), canUndo(), heard(), live()], [false, false, '', LIVE], off);
+  }
+});
+
+test('Pen on: where the page is the picture, or does not say what is, a dot can go anywhere', () => {
+  for (const o of [{ page: 'notes', ...domAdapter() }, { ...viewer, target: undefined }]) {
+    const [x, y] = onBar(); mountComments(o).open(); press('tool=pen');
+    tap(pen(), x, y); is([inked(x, y), canUndo(), heard()], [true, true, ''], o.page);
+    press('act=close'); $('.fb').remove();
+  }
+});
+
 test('Go there puts the view back, but never moves it under a drawing', async () => {
   api.notes = [note()];
   mountComments(viewer).open(); await until(() => $('.fb-list [data-view]'), 'the note');
@@ -253,6 +286,6 @@ for (const [name, fn] of tests) {
   $('.fb')?.remove(); document.body.className = '';
 }
 console.error = quiet;
-await post('/results', { method: 'POST', body: JSON.stringify(results) });
+await post('/results', { method: 'POST', body: JSON.stringify({ width: innerWidth, results }) });
 </script>
 </html>

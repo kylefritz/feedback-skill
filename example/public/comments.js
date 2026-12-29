@@ -11,7 +11,7 @@
 //
 //   mountComments({
 //     page: 'desk',            // a name the server's catalog (pages.json) knows
-//     target,                  // element whose taps become pins (a 3D canvas; document for a 2D page)
+//     target,                  // element whose taps become pins, or dots with the Pen (a 3D canvas; document for a 2D page)
 //     pick(x, y),              // client px -> {x, y, z, id, label} | null: what's under a tap
 //                              //   (extra fields stay in the browser for project(); not `dot`)
 //     project(pin),            // -> [clientX, clientY] | null (off screen): where the pin is now
@@ -36,9 +36,10 @@
 // While it is open <body> has class fb-noting, so the page can move its own right-hand
 // controls out of the sidebar's way; while a tool is on it has fb-marking too. With no tool on, the
 // page works as it always does; with Point on, only taps on the target are taken; the Pen covers
-// the page until it is turned off. A drawing is on the screen, not on the things: until it is sent or
-// undone it covers the page, which is `inert` behind it and doesn't scroll, so that nothing moves out
-// from under it. With Point on, a tap still marks what is behind the drawing there.
+// the page until it is turned off, and says so when a tap lands beside the target. A drawing is on the
+// screen, not on the things: until it is sent or undone it covers the page, which is `inert` behind it
+// and doesn't scroll, so that nothing moves out from under it. With Point on, a tap still marks what is
+// behind the drawing there.
 //
 // Voice notes: where the server has a bucket for them, the panel can record, and only then does it
 // fetch voice.js and voice.css (keep them beside this file). The recorder keeps going while people
@@ -51,6 +52,7 @@
 // domAdapter() below is a ready adapter for an ordinary page (pins on elements).
 
 const DRAWN = 'Send or undo your drawing first: it would end up over the wrong spot.';
+const PEN_ON = 'Pen is on. Press it again to use the page.';
 const INK = '#ff5a36', TAP_SLOP_PX = 6, MAX_PICTURE_PX = 1600, MAX_IMAGE_CHARS = 1_400_000;
 
 let files; // voice.js and its styles, once for the page
@@ -66,7 +68,7 @@ function voiceFiles() {
 export function mountComments(o) {
   const api = o.api || './api/comments', key = o.storageKey || 'feedback-author';
   // tool: 'point', 'pen' or null (neither: the page works as usual)
-  let open = false, tool = null, pins = [], strokes = [], undo = [], live = null, press = null, held = false;
+  let open = false, tool = null, pins = [], strokes = [], undo = [], live = null, press = null, poke = null, held = false;
   let voice = null, recorder = null, players = []; // voice: voice.js, once it is here
   const isMarking = () => open && (tool !== null || strokes.length > 0);
   // the page's telemetry; if it throws, that must not cost anyone their note
@@ -132,8 +134,8 @@ export function mountComments(o) {
     ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = INK;
     for (const st of strokes) {
       ctx.beginPath();
-      st.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-      if (st.length === 1) ctx.lineTo(st[0][0] + 0.1, st[0][1]);
+      ctx.moveTo(...st[0]); ctx.lineTo(st[0][0] + 0.1, st[0][1]); // a line of no length doesn't show, and a dot is one
+      for (const [x, y] of st) ctx.lineTo(x, y);
       ctx.stroke();
     }
   }
@@ -228,7 +230,7 @@ export function mountComments(o) {
     if (on && !open) tell('open');
     open = on; panel.hidden = !on; button.hidden = on; fold(false);
     document.body.classList.toggle('fb-noting', on);
-    tool = null; press = null;
+    tool = null; press = poke = null;
     if (on) { sizeInk(); refresh(); } else { recorder?.finish(); quiet(); clear(); } // a recording is kept, like the text
     sync(); tick();
   }
@@ -237,12 +239,14 @@ export function mountComments(o) {
   // gets them, and what counts is what is behind it there.
   const inside = e => root.contains(e.target) || button.contains(e.target);
   const target = o.target || document;
-  const meant = e => (e.target === ink ? behind(() => target.contains(document.elementFromPoint(e.clientX, e.clientY))) : !inside(e));
+  const onTarget = e => behind(() => target.contains(document.elementFromPoint(e.clientX, e.clientY)));
+  const meant = e => (e.target === ink ? onTarget(e) : !inside(e));
+  const strayed = (e, from) => Math.hypot(e.clientX - from.x, e.clientY - from.y) > TAP_SLOP_PX;
   for (const el of [target, ink]) {
     el.addEventListener('pointerdown', e => { press = open && tool === 'point' && e.isPrimary && meant(e) ? { x: e.clientX, y: e.clientY } : null; });
     el.addEventListener('pointerup', e => {
       if (!press) return;
-      const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y) > TAP_SLOP_PX;
+      const moved = strayed(e, press);
       press = null;
       if (!moved) addPin(e.clientX, e.clientY);
     });
@@ -254,19 +258,26 @@ export function mountComments(o) {
     if (open && tool === 'point' && !inside(e) && target.contains(e.target)) { e.preventDefault(); e.stopPropagation(); }
   }, true);
 
+  // The Pen draws anywhere. But a tap beside the target is no dot: somebody wants the page's own controls,
+  // so say how to get to them. It is a drawing once it moves.
+  function draw(x, y) { live = [[x, y]]; strokes.push(live); undo.push('stroke'); drawInk(); sync(); }
   ink.addEventListener('pointerdown', e => {
     if (tool !== 'pen') { if (!press) toast(DRAWN); return; }
     const b = ink.getBoundingClientRect();
     if (Math.abs(b.height - box.height) > 0.5 || Math.abs(b.top - box.top) > 0.5) sizeInk(); // the bar moved since
     ink.setPointerCapture(e.pointerId);
-    live = [[e.clientX, e.clientY]]; strokes.push(live); undo.push('stroke');
-    drawInk(); sync();
+    poke = onTarget(e) ? null : { x: e.clientX, y: e.clientY };
+    if (!poke) draw(e.clientX, e.clientY);
   });
-  ink.addEventListener('pointermove', e => { if (live && ink.hasPointerCapture(e.pointerId)) { live.push([e.clientX, e.clientY]); drawInk(); } });
-  ink.addEventListener('pointerup', () => { live = null; });
-  ink.addEventListener('pointercancel', () => { live = null; });
+  ink.addEventListener('pointermove', e => {
+    if (!ink.hasPointerCapture(e.pointerId)) return;
+    if (poke && strayed(e, poke)) { draw(poke.x, poke.y); poke = null; }
+    if (live) { live.push([e.clientX, e.clientY]); drawInk(); }
+  });
+  ink.addEventListener('pointerup', () => { if (poke) toast(strokes.length ? DRAWN : PEN_ON); live = poke = null; });
+  ink.addEventListener('pointercancel', () => { live = poke = null; });
 
-  root.querySelectorAll('[data-tool]').forEach(b => { b.onclick = () => { tool = tool === b.dataset.tool ? null : b.dataset.tool; press = null; sync(); }; });
+  root.querySelectorAll('[data-tool]').forEach(b => { b.onclick = () => { tool = tool === b.dataset.tool ? null : b.dataset.tool; press = poke = null; sync(); }; });
   $('[data-act=undo]').onclick = () => {
     const last = undo.pop();
     if (last === 'pin') pins.pop().dot.remove();
