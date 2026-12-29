@@ -16,6 +16,8 @@
 .fb-ink { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; touch-action: none; z-index: 2147483000; }
 .fb.fb-inking .fb-ink, .fb.fb-inked .fb-ink { pointer-events: auto; }
 .fb.fb-inking .fb-ink { cursor: crosshair; }
+/* a drawing is on the screen, not on the things: the page must not scroll out from under it */
+html:has(.fb-inking, .fb-inked) { overflow: hidden; }
 .fb-pins { position: fixed; inset: 0; pointer-events: none; z-index: 2147483001; }
 .fb-panel, .fb-button { z-index: 2147483002; }
 .fb-toast { z-index: 2147483003; }
