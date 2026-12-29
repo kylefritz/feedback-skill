@@ -398,6 +398,20 @@ test('where a phone keeps a strip clear at the bottom, Send stops above it, and 
     const [none, more] = clear(width, height, 0), [gap, over, filled] = clear(width, height, strip);
     // without a strip the row is where it always was, which would be inside one; with one it is 8px clear of it
     is([more, over, none < strip, gap >= strip + 7, filled], [true, true, true, true, true], `${what}: ${none}px from the bottom without a strip, ${gap}px with one of ${strip}px`);
+  }  // In a window tall enough for the whole panel the row isn't stuck: it is just the row before "Earlier notes", and
+  // the shadow that fills the strip falls on that line. A shadow takes no taps, so elementFromPoint can't see it:
+  // what keeps the line readable is the list being stacked over the row, which is what this checks.
+  const under = (width, height, strip) => {
+    const phone = document.body.appendChild(document.createElement('iframe')); phone.style.cssText = `border: 0; width: ${width}px; height: ${height}px`;
+    const page = phone.contentDocument; page.write(`<!doctype html><style>${css.replace(/env\(safe-area-inset-bottom\)/g, `${strip}px`)}</style><body class="fb-noting">${$('.fb').outerHTML}`);
+    const row = page.querySelector('.fb-row:has(.fb-send)'), list = page.querySelector('.fb-list'), line = list.querySelector('summary'), style = el => page.defaultView.getComputedStyle(el);
+    const got = [line.getClientRects().length > 0, line.getBoundingClientRect().top < row.getBoundingClientRect().bottom + strip,
+      style(list).position !== 'static' && Number(style(list).zIndex) >= Number(style(row).zIndex) && Boolean(row.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING)];
+    phone.remove(); return got;
+  };
+  for (const [what, width, height, strip] of [['the sheet on a tall phone', 390, 844, 34], ['the sidebar, sideways', 844, 390, 21]]) {
+    const [shown, shaded, over] = under(width, height, strip);
+    is([shown, shaded, over], [true, true, true], `${what}: "Earlier notes" is shown, the row's shadow reaches it, and the list is stacked over the row`);
   }
 });
 
