@@ -28,6 +28,7 @@ const post = window.fetch.bind(window);
 window.fetch = async (url, init) => {
   if (String(url).includes('/me')) return Response.json({ email: api.email });
   if (init?.method !== 'POST') return Response.json({ voice: api.voice, comments: api.notes });
+  if (api.wait) await api.wait; // a slow connection: the note is on its way
   if (api.down) throw TypeError('offline');
   api.sent.push(JSON.parse(init.body));
   return Response.json({ ok: true, id: 'c_1' }, { status: 201 });
@@ -300,6 +301,23 @@ test('a note that did not send is still there after a reload, and emptying the b
   await until(() => seen.events.at(-1)?.[0] === 'send-failed', 'it failed');
   reload(); is(written(), 'Filled in without a key press', 'kept');
   type('  '); reload(); is([written(), kept().includes('Filled')], ['', false], 'forgotten');
+});
+
+test('words typed while a note is on its way are still there once it has been sent', async () => {
+  let arrive; api.wait = new Promise(r => { arrive = r; });
+  reload(); type('First thought'); press('tool=point'); tap(model, 100, 100); press('act=send');
+  await new Promise(r => setTimeout(r, 40));
+  is($('.fb textarea').disabled, false, 'the box stays open');
+  type('First thought and a second one'); arrive();
+  await until(() => api.sent.length && all('.fb-pin').length === 0, 'sent');
+  is([api.sent[0].body, written()], ['First thought', 'and a second one'], 'only what was sent is cleared');
+  reload(); is(written(), 'and a second one', 'and it is kept like any other');
+  // rewritten, not added to: there is no telling what was sent from what wasn't, so all of it stays
+  api.wait = new Promise(r => { arrive = r; });
+  type('Paint it blue'); press('act=send'); await new Promise(r => setTimeout(r, 40));
+  type('Paint it green instead'); arrive();
+  await until(() => api.sent.length === 2 && !$('.fb-send').disabled, 'sent again');
+  is(written(), 'Paint it green instead', 'a rewrite stays whole');
 });
 
 test('a note being written belongs to its page and to whoever is signed in', async () => {

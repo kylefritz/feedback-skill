@@ -364,7 +364,7 @@ export function mountComments(o) {
     // Send while recording means "that's it, send it": stop, then send.
     if (['recording', 'paused'].includes(recorder?.state())) await recorder.finish();
     send.disabled = false;
-    const body = note.value.trim(), clip = recorder?.clip();
+    const typed = note.value, body = typed.trim(), clip = recorder?.clip();
     if (!body && !pins.length && !strokes.length && !clip) { toast(recorder ? 'Write a note, record one, tap something, or draw first' : 'Write a note, tap something, or draw first'); return; }
     const name = author.value.trim();
     if (!signedIn) try { localStorage.setItem(key, name); } catch {}
@@ -382,7 +382,12 @@ export function mountComments(o) {
       tell('send', { pins: pins.length, strokes: strokes.length, seconds: clip?.seconds ?? 0 });
       // Keep the tool they were using. Resetting to Point turns their next circle into an orbit.
       if (clip) recorder.clear();
-      note.value = ''; keep(); clear(); sync(); toast('Sent. Thanks!'); refresh(true);
+      // The box stays open while a note is on its way. Take out only what went: words added since stay, and
+      // a note rewritten since stays whole, as there is no telling which of it was sent.
+      const now = note.value;
+      if (now === typed || now.trim() === body) note.value = '';
+      else if (now.startsWith(typed)) note.value = now.slice(typed.length).trimStart();
+      keep(); clear(); sync(); toast('Sent. Thanks!'); refresh(true);
     } catch (e) {
       keep(); // words that got here without a key press (pasted by the browser, dictated) are kept too
       console.error(e); toast('That didn’t send. Try again in a moment.');
