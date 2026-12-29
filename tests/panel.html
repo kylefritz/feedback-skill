@@ -278,6 +278,40 @@ test('a note that does not send is still there to send again', async () => {
   is([$('.fb textarea').value, all('.fb-pin').length, $('.fb-send').disabled], ['Make it walnut', 1, false], 'kept');
 });
 
+// A reload, as the panel sees it: the page's panel is gone and a new one is mounted. What the browser kept is still there.
+const reload = (o = viewer) => { if ($('.fb-panel:not([hidden])')) press('act=close'); $('.fb')?.remove(); const c = mountComments(o); c.open(); return c; };
+const type = words => { const box = $('.fb textarea'); box.value = words; box.dispatchEvent(new Event('input', { bubbles: true })); };
+const written = () => $('.fb textarea').value;
+const kept = () => Object.values({ ...localStorage }).join('|');
+
+test('a note being written is still there after a reload or a closed tab, and gone once it is sent', async () => {
+  reload(); type('Make it wal');
+  reload(); is(written(), 'Make it wal', 'after a reload');
+  type('Make it walnut'); press('tool=point'); tap(model, 100, 100); press('tool=pen'); tap(pen(), 200, 200);
+  reload(); is([written(), all('.fb-pin').length, inked()], ['Make it walnut', 0, false], 'the words, not the pins or the drawing');
+  is(/image|jpeg|pins/.test(kept()), false, 'and no picture is kept');
+  press('act=send'); await until(() => api.sent.length && written() === '', 'sent');
+  reload(); is([written(), kept().includes('walnut')], ['', false], 'nothing left behind');
+});
+
+test('a note that did not send is still there after a reload, and emptying the box forgets it', async () => {
+  api.down = true;
+  reload(); $('.fb textarea').value = 'Filled in without a key press'; press('act=send');
+  await until(() => seen.events.at(-1)?.[0] === 'send-failed', 'it failed');
+  reload(); is(written(), 'Filled in without a key press', 'kept');
+  type('  '); reload(); is([written(), kept().includes('Filled')], ['', false], 'forgotten');
+});
+
+test('a note being written belongs to its page and to whoever is signed in', async () => {
+  const as = async (email, page = 'desk') => { api.email = email; reload({ ...viewer, page, me: './api/me' }); await until(() => !email || $('.fb-who'), 'who'); await new Promise(r => setTimeout(r, 40)); };
+  await as('sam@example.com'); type('Sam’s words');
+  await as('eve@example.com'); is(written(), '', 'someone else on this computer');
+  await as(null); is(written(), '', 'nobody signed in');
+  await as('sam@example.com', 'landing'); is(written(), '', 'another page');
+  await as('sam@example.com'); is(written(), 'Sam’s words', 'Sam, back on the page');
+  reload(); is(written(), '', 'a site with no sign-in keeps its own');
+});
+
 test('earlier notes: no addresses, plain words, and nobody’s markup', async () => {
   api.notes = [note({ author: 'sam@example.com', status: 'wontfix', body: '<img src=x onerror=alert(1)>', reply: 'Not now' })];
   mountComments(viewer).open(); await until(() => $('.fb-list li [data-view]'), 'the note');
@@ -338,7 +372,7 @@ for (const [name, fn] of tests) {
   api = { notes: [], sent: [], voice: null, email: null, down: false }; clicks = { menu: 0, model: 0 }; cam = 0; seen = { held: [], events: [] };
   try { await fn(); results[name] = 'ok'; } catch (e) { results[name] = e.message; }
   if ($('.fb-panel:not([hidden])')) press('act=close');
-  $('.fb')?.remove(); document.body.className = '';
+  $('.fb')?.remove(); document.body.className = ''; localStorage.clear();
 }
 console.error = quiet;
 await post('/results', { method: 'POST', body: JSON.stringify({ width: innerWidth, results }) });
