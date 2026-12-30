@@ -26,7 +26,7 @@ const tests = [], test = (name, fn) => tests.push([name, fn]);
 let api, clicks;
 const post = window.fetch.bind(window);
 window.fetch = async (url, init) => {
-  if (String(url).includes('/me')) return Response.json({ email: api.email });
+  if (String(url).includes('/me')) { await api.who; return Response.json({ email: api.email }); } // `who`: a slow answer
   if (init?.method !== 'POST') return Response.json({ voice: api.voice, comments: api.notes });
   if (api.wait) await api.wait; // a slow connection: the note is on its way
   if (api.down) throw TypeError('offline');
@@ -291,6 +291,9 @@ const reload = (o = viewer) => { if ($('.fb-panel:not([hidden])')) press('act=cl
 const type = words => { const box = $('.fb textarea'); box.value = words; box.dispatchEvent(new Event('input', { bubbles: true })); };
 const written = () => $('.fb textarea').value;
 const kept = () => Object.values({ ...localStorage }).join('|');
+const moment = () => new Promise(r => setTimeout(r, 40));
+// A visit where it takes a while to hear who is signed in. What it gives back lets the answer through.
+const slowly = email => { let answer; api.email = email; api.who = new Promise(r => { answer = r; }); reload({ ...viewer, me: './api/me' }); return () => { answer(); return moment(); }; };
 
 test('a note being written is still there after a reload or a closed tab, and gone once it is sent', async () => {
   reload(); type('Make it wal');
@@ -335,6 +338,38 @@ test('a note being written belongs to its page and to whoever is signed in', asy
   await as('sam@example.com', 'landing'); is(written(), '', 'another page');
   await as('sam@example.com'); is(written(), 'Sam’s words', 'Sam, back on the page');
   reload(); is(written(), '', 'a site with no sign-in keeps its own');
+});
+
+test('typing before it is known who is signed in keeps the words from last time, above the new ones', async () => {
+  for (const email of ['sam@example.com', null]) {
+    await slowly(email)(); type('Walnut, please');
+    const answer = slowly(email), box = $('.fb textarea'); type('A lower shelf'); box.setSelectionRange(2, 2);
+    is(written(), 'A lower shelf', 'not known yet');
+    await answer(); is([written(), box.selectionStart, box.selectionEnd], ['Walnut, please\nA lower shelf', 17, 17], `${email}: both, and the caret where it was`);
+    await slowly(email)(); is(written(), 'Walnut, please\nA lower shelf', `${email}: one note from here on`);
+    press('act=send'); await until(() => api.sent.length && written() === '', 'sent');
+    is([api.sent.pop().body, kept().includes('Walnut')], ['Walnut, please\nA lower shelf', false], `${email}: sent as one, and nothing left behind`);
+  }
+});
+
+test('the same words typed again before that are not doubled', async () => {
+  await slowly('sam@example.com')(); type('Walnut, please ');
+  const answer = slowly('sam@example.com'); type('Walnut, please, and a lower shelf'); await answer();
+  is(written(), 'Walnut, please, and a lower shelf');
+});
+
+test('who is signed in is heard while a note is on its way: that note goes, the words from last time stay', async () => {
+  await slowly('sam@example.com')(); type('Walnut, please');
+  const answer = slowly('sam@example.com'); let arrive; api.wait = new Promise(r => { arrive = r; });
+  type('A lower shelf'); press('act=send'); await moment(); await answer(); arrive();
+  await until(() => api.sent.length && !$('.fb-send').disabled, 'sent');
+  is([api.sent[0].body, written()], ['A lower shelf', 'Walnut, please']);
+  await slowly('sam@example.com')(); is(written(), 'Walnut, please', 'and they are kept');
+});
+
+test('a note longer than the server takes is not sent, as its end would be cut off', async () => {
+  reload(); type('x'.repeat(4010)); press('act=send'); await moment();
+  is([api.sent.length, written().length, heard()], [0, 4010, 'That’s 10 characters too long for one note. Send part of it first.']);
 });
 
 test('earlier notes: no addresses, plain words, and nobody’s markup', async () => {

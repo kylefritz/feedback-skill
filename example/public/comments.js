@@ -112,8 +112,13 @@ export function mountComments(o) {
   const keep = () => { if (draft) try { note.value.trim() ? localStorage.setItem(draft, note.value) : localStorage.removeItem(draft); } catch {} };
   const draftOf = who => {
     draft = `feedback-draft:${o.page}:${who}`;
-    try { if (!note.value) note.value = localStorage.getItem(draft) || ''; } catch {}
-    keep(); // what they typed before it was known who they are
+    let saved = '';
+    try { saved = localStorage.getItem(draft) || ''; } catch {}
+    if (!note.value) note.value = saved;
+    // They began to write before it was known who they are: the words from last time go above, unless these are
+    // the same ones again. The caret stays where it was.
+    else if (saved && !note.value.startsWith(saved.trim())) note.setRangeText(`${saved.trimEnd()}\n`, 0, 0, 'preserve');
+    keep();
   };
   note.addEventListener('input', keep);
   let signedIn = false;
@@ -368,6 +373,8 @@ export function mountComments(o) {
     send.disabled = false;
     const typed = note.value, body = typed.trim(), clip = recorder?.clip();
     if (!body && !pins.length && !strokes.length && !clip) { toast(recorder ? 'Write a note, record one, tap something, or draw first' : 'Write a note, tap something, or draw first'); return; }
+    // Two notes that came together can be longer than the box lets anyone type, and the server would cut off the end.
+    if (body.length > note.maxLength) { toast(`That’s ${body.length - note.maxLength} characters too long for one note. Send part of it first.`); return; }
     const name = author.value.trim();
     if (!signedIn) try { localStorage.setItem(key, name); } catch {}
     const payload = {
@@ -389,6 +396,7 @@ export function mountComments(o) {
       const now = note.value;
       if (now === typed || now.trim() === body) note.value = '';
       else if (now.startsWith(typed)) note.value = now.slice(typed.length).trimStart();
+      else if (now.endsWith(`\n${typed}`)) note.value = now.slice(0, -typed.length).trimEnd(); // last time's words came in above it
       keep(); clear(); sync(); toast('Sent. Thanks!'); refresh(true);
     } catch (e) {
       keep(); // words that got here without a key press (pasted by the browser, dictated) are kept too
