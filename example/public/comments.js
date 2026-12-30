@@ -116,8 +116,13 @@ export function mountComments(o) {
     try { saved = localStorage.getItem(draft) || ''; } catch {}
     if (!note.value) note.value = saved;
     // They began to write before it was known who they are: the words from last time go above, unless these are
-    // the same ones again. The caret stays where it was.
-    else if (saved && !note.value.startsWith(saved.trim())) note.setRangeText(`${saved.trimEnd()}\n`, 0, 0, 'preserve');
+    // the same ones again.
+    else if (saved && !note.value.startsWith(saved.trim())) {
+      const above = `${saved.trimEnd()}\n`, from = note.selectionStart + above.length, to = note.selectionEnd + above.length;
+      note.value = above + note.value;
+      // The caret, or what they had marked, stays on their own words. If they have left the box, there is none to keep.
+      if (document.activeElement === note) note.setSelectionRange(from, to);
+    }
     keep();
   };
   note.addEventListener('input', keep);

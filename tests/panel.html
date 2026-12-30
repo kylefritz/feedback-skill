@@ -343,13 +343,26 @@ test('a note being written belongs to its page and to whoever is signed in', asy
 test('typing before it is known who is signed in keeps the words from last time, above the new ones', async () => {
   for (const email of ['sam@example.com', null]) {
     await slowly(email)(); type('Walnut, please');
-    const answer = slowly(email), box = $('.fb textarea'); type('A lower shelf'); box.setSelectionRange(2, 2);
+    const answer = slowly(email); type('A lower shelf');
     is(written(), 'A lower shelf', 'not known yet');
-    await answer(); is([written(), box.selectionStart, box.selectionEnd], ['Walnut, please\nA lower shelf', 17, 17], `${email}: both, and the caret where it was`);
+    await answer(); is(written(), 'Walnut, please\nA lower shelf', `${email}: both`);
     await slowly(email)(); is(written(), 'Walnut, please\nA lower shelf', `${email}: one note from here on`);
     press('act=send'); await until(() => api.sent.length && written() === '', 'sent');
     is([api.sent.pop().body, kept().includes('Walnut')], ['Walnut, please\nA lower shelf', false], `${email}: sent as one, and nothing left behind`);
   }
+});
+
+test('the caret, or what someone had marked, stays on their own words when the older ones come in above', async () => {
+  // Walnut, please + the line break is 15 characters. Were the older words marked too, the next key would delete them.
+  for (const [what, from, to] of [['in the middle', 2, 2], ['at the start', 0, 0], ['all of it marked', 0, 13]]) {
+    await slowly('sam@example.com')(); type('Walnut, please');
+    const answer = slowly('sam@example.com'), box = $('.fb textarea'); type('A lower shelf'); box.focus(); box.setSelectionRange(from, to);
+    await answer(); is([written(), box.selectionStart, box.selectionEnd], ['Walnut, please\nA lower shelf', from + 15, to + 15], what);
+    type('');
+  }
+  await slowly('sam@example.com')(); type('Walnut, please');
+  const answer = slowly('sam@example.com'); type('A lower shelf'); $('.fb-author').focus(); await answer();
+  is(document.activeElement === $('.fb textarea'), false, 'and someone who has left the box is not pulled back into it');
 });
 
 test('the same words typed again before that are not doubled', async () => {
