@@ -84,6 +84,7 @@ const tagOf = o => { while (o) { if (o.userData?.id) return o.userData; o = o.pa
 
 const comments = mountComments({
   page: 'desk',
+  look: 'quiet',
   target: canvas,
   pick(x, y) {
     const b = canvas.getBoundingClientRect();

@@ -53,7 +53,8 @@
 </main>
 <script type="module">
   import { mountComments, domAdapter } from './comments.js';
-  mountComments({ page: 'landing', ...domAdapter() });
+  // ?look=quiet or ?look=print shows the other two
+  mountComments({ page: 'landing', look: new URLSearchParams(location.search).get('look'), ...domAdapter() });
 </script>
 </body>
 </html>

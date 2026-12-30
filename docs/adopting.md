@@ -85,6 +85,9 @@ Pictures go out `private, no-store` and posts from other sites are refused, on e
   }
   ```
 
+- **Pick a look:** `look: 'quiet'` for a 3D view or a page full of controls, `'print'` for flat inks and hard
+  borders; leave it out for the ring. Colors, the font (`--fb-font`) and the corners (`--fb-radius`) are
+  properties of `.fb`, and yours win. The words on Send and on a pin turn black or white to suit your color.
 - **Skip your own taps only while `isMarking()`**, and the same for whatever stops your keys or
   camera. With no tool and no drawing on, the page should work as if the panel weren't there.
 - **Labels or buttons over a 3D canvas** take the tap before the model does. To let people pin what's
@@ -154,6 +157,9 @@ otherwise edit the copied scripts). New since the older copies: `voice.js`, `voi
 
 Also different, in case something relies on it:
 
+- The button and the panel look different (`look`, above) and use the page's font. The button says `Comment`,
+  without a pencil sign. A pin's square corner is on the spot, where its middle was, and the picture shows it
+  the same way. The pen draws in `--fb-ink`.
 - `comments.css` no longer imports `voice.css`; `comments.js` adds it. It also stops the page scrolling
   under a drawing, which `domAdapter()` used to do in its `hold`. Take the two together.
 - Earlier notes show `sam`, not `sam@example.com`, and `leaving it` for `wontfix`.

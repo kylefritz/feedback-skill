@@ -22,6 +22,8 @@
 //     hold(on),                // stop the camera: true while there is ink on screen, false once when it
 //                              //   is gone (the panel itself stops taps, fields and scrolling)
 //     button,                  // optional: your own Comment button (else one is added)
+//     look,                    // optional: 'ring' (the default), 'quiet' (one small round button, for 3D views and
+//                              //   pages full of controls) or 'print' (flat inks, hard borders). See comments.css
 //     onEvent(name, data),     // optional, telemetry: open, send, send-failed and voice.js's own
 //                              //   (voice-record, voice-play, ...). Counts, lengths and sizes, never
 //                              //   words or sound
@@ -59,7 +61,7 @@
 
 const DRAWN = 'Send or undo your drawing first: it would end up over the wrong spot.';
 const PEN_ON = 'Pen is on. Press it again to use the page.';
-const INK = '#ff5a36', TAP_SLOP_PX = 6, PINCH_MS = 250, PINCH_PX = 24, MAX_PICTURE_PX = 1600, MAX_IMAGE_CHARS = 1_400_000;
+const INK = '#ff5a36', PIN_PX = 26, TAP_SLOP_PX = 6, PINCH_MS = 250, PINCH_PX = 24, MAX_PICTURE_PX = 1600, MAX_IMAGE_CHARS = 1_400_000;
 
 let files; // voice.js and its styles, once for the page
 function voiceFiles() {
@@ -82,6 +84,7 @@ export function mountComments(o) {
 
   const root = document.createElement('div');
   root.className = 'fb';
+  root.dataset.look = ['quiet', 'print'].includes(o.look) ? o.look : 'ring';
   root.innerHTML = `
 <canvas class="fb-ink" aria-hidden="true"></canvas><div class="fb-pins" aria-hidden="true"></div>
 <section class="fb-panel" hidden aria-label="Comment">
@@ -102,7 +105,7 @@ export function mountComments(o) {
     button = document.createElement('button');
     button.type = 'button';
     button.className = 'fb-button';
-    button.textContent = '✎ Comment';
+    button.textContent = button.title = 'Comment';
     root.append(button);
   }
   try { author.value = localStorage.getItem(key) || ''; } catch {}
@@ -158,8 +161,10 @@ export function mountComments(o) {
     ink.width = Math.round(box.width * r); ink.height = Math.round(box.height * r);
     drawInk();
   }
+  // The pen, the pins and the picture all take the site's --fb-ink.
+  const inkColor = () => getComputedStyle(root).getPropertyValue('--fb-ink').trim() || INK;
   function paint(ctx) {
-    ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = INK;
+    ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.strokeStyle = inkColor();
     for (const st of strokes) {
       ctx.beginPath();
       ctx.moveTo(...st[0]); ctx.lineTo(st[0][0] + 0.1, st[0][1]); // a line of no length doesn't show, and a dot is one
@@ -216,7 +221,11 @@ export function mountComments(o) {
     for (const p of pins) {
       const at = open ? o.project(p) : null;
       p.dot.hidden = !at;
-      if (at) { p.dot.style.left = at[0] + 'px'; p.dot.style.top = at[1] + 'px'; }
+      if (!at) continue;
+      p.dot.style.left = at[0] + 'px'; p.dot.style.top = at[1] + 'px';
+      // its point is on the spot, and the rest is up and to the right of it, or wherever there is room
+      p.dot.classList.toggle('fb-left', at[0] > innerWidth - PIN_PX - 4);
+      p.dot.classList.toggle('fb-down', at[1] < PIN_PX + 4);
     }
   }
 
@@ -360,11 +369,20 @@ export function mountComments(o) {
     tick();
     for (const p of pins) {
       if (p.dot.hidden) continue;
-      const x = (parseFloat(p.dot.style.left) - box.left) * s, y = (parseFloat(p.dot.style.top) - box.top) * s, rad = 13 * s;
-      c.fillStyle = '#fff'; c.beginPath(); c.arc(x, y, rad + 2 * s, 0, 7); c.fill();
-      c.fillStyle = INK; c.beginPath(); c.arc(x, y, rad, 0, 7); c.fill();
-      c.fillStyle = '#fff'; c.font = `600 ${13 * s}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(p.dot.textContent, x, y + 0.5);
+      const x = (parseFloat(p.dot.style.left) - box.left) * s, y = (parseFloat(p.dot.style.top) - box.top) * s;
+      const left = p.dot.classList.contains('fb-left'), down = p.dot.classList.contains('fb-down'), size = PIN_PX * s, r = size / 2;
+      const px = left ? x - size : x, py = down ? y : y - size; // as in comments.css: a circle with one square corner, on the spot
+      const shape = (grow, color) => {
+        const k = r + grow, round = [!(down && !left), !(down && left), !(!down && left), down || left].map(on => on * k); // from the top left, clockwise
+        c.fillStyle = color; c.beginPath();
+        if (c.roundRect) c.roundRect(px - grow, py - grow, 2 * k, 2 * k, round);
+        else c.arc(px + r, py + r, k, 0, 7);
+        c.fill();
+      };
+      const on = getComputedStyle(p.dot).color;
+      shape(2 * s, '#fff'); shape(0, INK); shape(0, inkColor());
+      c.fillStyle = '#fff'; c.fillStyle = on; c.font = `600 ${13 * s}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(p.dot.textContent, px + r, py + r + 0.5);
     }
     return out.toDataURL('image/jpeg', quality);
   }
