@@ -164,8 +164,8 @@ html:has(.fb-inking, .fb-inked) { overflow: hidden; }
 .fb-hp { position: absolute !important; left: -9999px; width: 1px !important; height: 1px; opacity: 0; }
 
 /* over the shadow Send's row lays in a phone's bottom strip, which would otherwise paint out "Earlier notes" just under the row */
-.fb-list { position: relative; z-index: 1; }
-.fb-list summary { font-size: 13px; color: var(--fb-muted); cursor: pointer; }
+.fb-list { position: relative; z-index: 1; border: 0; padding: 0; background: none; }
+.fb .fb-list summary { font: inherit; letter-spacing: inherit; text-transform: inherit; padding: 0;  font-size: 13px; color: var(--fb-muted); cursor: pointer; }
 .fb-list ol { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
 .fb-list li { border-top: 1px solid var(--fb-line); padding-top: 8px; overflow-wrap: anywhere; }
 .fb-meta { font-size: 12px; color: var(--fb-muted); }
@@ -197,7 +197,7 @@ html:has(.fb-inking, .fb-inked) { overflow: hidden; }
 @media (max-width: 700px) { /* a finger needs 44px */
   .fb :is(.fb-head, .fb-tools) button { min-width: 44px; min-height: 44px; }
   .fb-list { margin: -8px 0; }
-  .fb-list summary { line-height: 44px; }
+  .fb .fb-list summary { line-height: 44px; }
   .fb-list ol { margin-top: 0; }
   .fb .fb-acts { margin-top: 0; }
   .fb .fb-acts :is(button, a) { min-width: 44px; min-height: 44px; line-height: 44px; text-align: left; }
