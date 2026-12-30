@@ -266,6 +266,31 @@ test('Go there puts the view back, but never moves it under a drawing', async ()
   is(cam, 250, 'there');
 });
 
+test('look: ring unless the page picks another, and the button is called Comment in all of them', () => {
+  for (const [look, want] of [[undefined, 'ring'], ['quiet', 'quiet'], ['print', 'print'], ['plaid', 'ring']]) {
+    const c = mountComments({ ...viewer, look }), root = all('.fb').at(-1), b = root.querySelector('.fb-button'), size = b.getBoundingClientRect();
+    is([root.dataset.look, b.textContent, size.width >= 44 && size.height >= 44], [want, 'Comment', true], String(look));
+    c.close(); root.remove();
+  }
+});
+test('colors a site sets win over the ones in a look, and the words on them can be read', () => {
+  const css = document.createElement('style'); css.textContent = '.fb { --fb-accent: rgb(200, 230, 255); --fb-ink: rgb(0, 0, 90); }'; document.head.prepend(css);
+  mountComments({ ...viewer, look: 'print' }).open(); press('tool=point'); tap(model, 100, 100);
+  const of = s => getComputedStyle($(s)), light = s => /1 0 0|255, 255, 255/.test(of(s).color);
+  const got = [of('.fb-send').backgroundColor, light('.fb-send'), of('.fb-pin').backgroundColor, light('.fb-pin')];
+  css.remove(); is(got, ['rgb(200, 230, 255)', false, 'rgb(0, 0, 90)', true]);
+});
+test('the point of a pin is on the spot, at the edges of the screen too, and all of it shows', () => {
+  let at = [100, 100];
+  const c = mountComments({ ...viewer, project: () => at }); c.open(); press('tool=point'); tap(model, 100, 100);
+  for (const [x, y] of [[100, 100], [innerWidth - 2, 200], [100, 2], [innerWidth - 2, 2]]) {
+    at = [x, y]; c.tick();
+    const b = $('.fb-pin').getBoundingClientRect(), css = getComputedStyle($('.fb-pin'));
+    const corner = [y < b.top + 1 ? 'top' : 'bottom', x < b.left + 1 ? 'left' : 'right'];
+    is([b.left >= 0, b.top >= 0, b.right <= innerWidth, css[`border-${corner.join('-')}-radius`]], [true, true, true, '0px'], `${x},${y}`);
+    is([Math.abs(b[corner[1]] - x) < 1, Math.abs(b[corner[0]] - y) < 1], [true, true], `on the spot at ${x},${y}`);
+  }
+});
 test('Send: the note goes with its pins and view, and the tool stays on', async () => {
   const c = mountComments(viewer); c.open(); press('tool=point'); tap(model, 100, 100);
   $('.fb textarea').value = 'Make it walnut'; press('act=send');

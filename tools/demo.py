@@ -150,7 +150,7 @@ def replies(base):
         page.wait_for_timeout(800)
         page.click(".fb-button")
         page.click(".fb-list summary")
-        page.wait_for_selector(".fb-reply")
+        page.locator(".fb-reply").first.scroll_into_view_if_needed()
         page.screenshot(path=IMG / "phone-3d-reply.png")
         page = b.new_context(**DESKTOP).new_page()
         page.goto(f"{base}/flat.html")

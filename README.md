@@ -36,6 +36,16 @@ open, and the page's own menus work too: only Point takes a tap, and only on the
 commenting on. Never turn it into a centred modal. While it's open, `<body>` has the class
 `fb-noting`, so a page can move its own right-hand controls out of the way by `var(--fb-dock-w)`.
 
+## Three looks
+
+| `look: 'ring'`, the default | `look: 'quiet'` | `look: 'print'` |
+| --- | --- | --- |
+| ![](docs/img/look-ring.png) | ![](docs/img/look-quiet.png) | ![](docs/img/look-print.png) |
+| The word is ringed in the ink people mark with, and so is the tool that is on. | One small round button with a pin on it, for a 3D view or a page full of controls. | Flat inks and hard borders, for a page that looks printed. |
+
+Pick one in the mount call: `mountComments({ look: 'quiet', … })`. All three take the page's own font. To
+use your own colors, set the `--fb-` properties at the top of `comments.css` on `.fb` in your CSS.
+
 ## Say it instead
 
 On a phone it's easier to talk than type. Press Record and tap things as you mention them:

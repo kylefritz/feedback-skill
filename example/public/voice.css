@@ -1,13 +1,13 @@
 /* voice.css: the recorder row and the player from voice.js. Everything is under .vn. Theme it with
    the --vn- properties on a parent; without them it follows the Comment panel's own (--fb-*). */
 .vn, .vn-player {
-  --_accent: var(--vn-accent, var(--fb-accent, #2f5d7c)); --_on: var(--vn-on-accent, #fff);
+  --_accent: var(--vn-accent, var(--fb-accent, #2f5d7c)); --_on: var(--vn-on-accent, var(--fb-on-accent, #fff));
   --_mist: var(--vn-mist, var(--fb-mist, #f0ece5)); --_muted: var(--vn-muted, var(--fb-muted, #6b6f76));
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
 }
 .vn [hidden] { display: none !important; }
 .vn .vn-btn {
-  flex: none; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; cursor: pointer;
+  flex: none; min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--fb-radius, 10px); cursor: pointer;
   background: var(--_mist); color: inherit; font: inherit; font-size: 14px;
 }
 .vn .vn-btn[aria-disabled=true] { opacity: .5; cursor: default; }
